@@ -642,7 +642,7 @@ export function createSheetEditor(
     onRefCancel: () => syncNameBox(),
   });
   // Wired up once commitValue/context helpers below exist (the button only fires on click).
-  let formulaAssist: { open(anchor: HTMLElement): void } | null = null;
+  let formulaAssist: { open(anchor: HTMLElement): void; teardown(): void } | null = null;
   fxbar.input.addEventListener("pointerdown", () => {
     barGrab = true;
   });
@@ -7022,6 +7022,8 @@ export function createSheetEditor(
       furiPop = null;
       toolbarHandle.teardown();
       floatBar.teardown();
+      fxbar.teardown();
+      formulaAssist?.teardown();
       wrap.remove();
     },
   };

@@ -39,7 +39,7 @@ export function extractFormula(text: string): string {
   return f;
 }
 
-export function setupFormulaAssist(deps: FormulaAssistDeps): { open(anchor: HTMLElement): void } {
+export function setupFormulaAssist(deps: FormulaAssistDeps): { open(anchor: HTMLElement): void; teardown(): void } {
   const { wrap } = deps;
   const pop = document.createElement("div");
   pop.className = "sheetedit-fxa-pop";
@@ -132,18 +132,28 @@ export function setupFormulaAssist(deps: FormulaAssistDeps): { open(anchor: HTML
     close();
   }
 
-  document.addEventListener("mousedown", (e) => {
-    if (!pop.isConnected) return; // editor destroyed
+  const onDocDown = (e: MouseEvent): void => {
     if (!pop.hidden && !pop.contains(e.target as Node) && e.target !== anchor) close();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (pop.isConnected && e.key === "Escape" && !pop.hidden) close();
-  });
-  window.addEventListener("resize", () => {
+  };
+  const onDocKey = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && !pop.hidden) close();
+  };
+  const onResize = (): void => {
     if (!pop.hidden) position();
-  });
+  };
+  document.addEventListener("mousedown", onDocDown);
+  document.addEventListener("keydown", onDocKey);
+  window.addEventListener("resize", onResize);
 
-  return { open };
+  /** Removes the document and window listeners and stops a running request. */
+  function teardown(): void {
+    document.removeEventListener("mousedown", onDocDown);
+    document.removeEventListener("keydown", onDocKey);
+    window.removeEventListener("resize", onResize);
+    close();
+  }
+
+  return { open, teardown };
 }
 
 function mk(tag: string, cls: string, text: string): HTMLElement {

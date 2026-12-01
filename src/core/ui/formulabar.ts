@@ -17,6 +17,8 @@ export interface FormulaBar {
   setValue(v: string): void;
   /** Show a hint (e.g. "select a range") in place of the value; null restores. */
   setHint(msg: string | null): void;
+  /** Removes the listeners it put on document. */
+  teardown(): void;
 }
 
 const SPARKLE = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5l1.1 2.9L12 6.5 9.1 7.6 8 10.5 6.9 7.6 4 6.5l2.9-1.1z"/><path d="M12.5 11l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></svg>`;
@@ -96,9 +98,10 @@ export function createFormulaBar(opts: {
     e.stopPropagation();
     menu.hidden = !menu.hidden;
   });
-  document.addEventListener("click", (e) => {
+  const onDocClick = (e: MouseEvent): void => {
     if (!menu.hidden && !menu.contains(e.target as Node) && e.target !== more) menu.hidden = true;
-  });
+  };
+  document.addEventListener("click", onDocClick);
   menu.addEventListener("keydown", (e) => {
     if (e.key === "Escape") menu.hidden = true;
   });
@@ -157,6 +160,9 @@ export function createFormulaBar(opts: {
     setHint(msg) {
       input.placeholder = msg ?? "";
       el.classList.toggle("is-picking", msg != null);
+    },
+    teardown() {
+      document.removeEventListener("click", onDocClick);
     },
   };
 }
