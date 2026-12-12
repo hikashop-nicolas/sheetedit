@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setLocale } from "./i18n";
+import { parseDateInput } from "./dates";
 import { localDateEditText, localDisplay, parseLocalNumber, regional, setRegionalLocale } from "./regional";
 import { formulaFromLocal, formulaToLocal, inputFromLocal } from "./formula-locale";
 import { FUNCTION_NAMES } from "./fn-names";
@@ -88,5 +89,13 @@ describe("regional display", () => {
     expect(localDisplay(cell({ value: "46351", numFmt: 14, display: "11/25/26" }))).toBe("2026-11-25");
     expect(localDisplay(cell({ value: "1234.5", numFmt: "#,##0.0", display: "1,234.5" }))).toBe("1,234.5");
     expect(localDateEditText(46351, false)).toBeNull();
+  });
+
+  // A dashed day-first date (Dutch, Danish) has to read back as the date it was shown as.
+  it("reads back the dashed date it edits in Dutch", () => {
+    setRegionalLocale("nl");
+    const text = localDateEditText(46351, false)!;
+    expect(text).toContain("-");
+    expect(parseDateInput(text, regional().dayOrder)?.serial).toBe(46351);
   });
 });

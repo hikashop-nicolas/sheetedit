@@ -127,7 +127,7 @@ export function parseDateInput(raw: string, order: DayOrder): ParsedDateInput | 
     fmt = "yyyy-mm-dd";
     tm = [m[5], m[6], m[7]];
   } else {
-    m = new RegExp("^(\\d{1,2})([/.])(\\d{1,2})\\2(\\d{4})" + time).exec(s);
+    m = new RegExp("^(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4})" + time).exec(s);
     if (!m) return null;
     const a = Number(m[1]), b = Number(m[3]);
     y = Number(m[4]);

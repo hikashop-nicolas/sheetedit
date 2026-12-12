@@ -19,7 +19,7 @@ export interface Regional {
   arrayRow: string;
   dayOrder: DayOrder;
   /** Separator of an edited date ("dd/mm/yyyy"); undefined keeps ISO edit text. */
-  dateSep?: "/" | ".";
+  dateSep?: "/" | "." | "-";
   /** Format shown for the built-in short date (numFmtId 14); undefined keeps SSF's. */
   shortDate?: string;
   /** English function name -> local name (only the names that differ). */
@@ -123,6 +123,19 @@ const REGIONS: Record<string, Regional> = {
   ko: { ...INVARIANT, code: "ko", shortDate: "yyyy-mm-dd" },
   pt: { ...commaBase, code: "pt", group: ".", dateSep: "/", shortDate: "dd/mm/yyyy", fn: {}, errors: {} },
   ru: { ...commaBase, code: "ru", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  nl: { ...commaBase, code: "nl", group: ".", dateSep: "-", shortDate: "dd-mm-yyyy", fn: {}, errors: {} },
+  sv: { ...commaBase, code: "sv", group: " ", shortDate: "yyyy-mm-dd", fn: {}, errors: {} },
+  nb: { ...commaBase, code: "nb", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  da: { ...commaBase, code: "da", group: ".", dateSep: "-", shortDate: "dd-mm-yyyy", fn: {}, errors: {} },
+  uk: { ...commaBase, code: "uk", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  cs: { ...commaBase, code: "cs", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  sk: { ...commaBase, code: "sk", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  bg: { ...commaBase, code: "bg", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  sr: { ...commaBase, code: "sr", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  hr: { ...commaBase, code: "hr", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  // Hebrew and Arabic keep English numbers and formulas but put the day first.
+  he: { ...INVARIANT, code: "he", dayOrder: "dmy", dateSep: "/", shortDate: "dd/mm/yyyy" },
+  ar: { ...INVARIANT, code: "ar", dayOrder: "dmy", dateSep: "/", shortDate: "dd/mm/yyyy" },
 };
 
 let override: string | null = null;
