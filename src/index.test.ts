@@ -876,6 +876,9 @@ describe("ods cell styles", () => {
     const out = readWorkbook(writeWorkbook(wb)).sheets[0]!;
     expect(out.colWidths?.get(3)).toBe(200);
     expect(out.rowHeights?.get(1)).toBe(50);
+    expect(out.autoRows?.has(1) ?? false).toBe(false);
+    setOdsRowHeight(wb, sheet, 1, 42, true); // a height fitted to the text stays one
+    expect(readWorkbook(writeWorkbook(wb)).sheets[0]!.autoRows?.has(1)).toBe(true);
     // Column 1's original 3cm width is preserved.
     expect(out.colWidths?.get(1)).toBe(113);
   });

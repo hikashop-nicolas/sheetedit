@@ -174,6 +174,7 @@ export function copySheet(wb: Workbook, index: number): number {
   dst.maxCol = src.maxCol;
   if (src.colWidths) dst.colWidths = new Map(src.colWidths);
   if (src.rowHeights) dst.rowHeights = new Map(src.rowHeights);
+  if (src.autoRows) dst.autoRows = new Set(src.autoRows);
   if (src.hiddenRows) dst.hiddenRows = new Set(src.hiddenRows);
   if (src.hiddenCols) dst.hiddenCols = new Set(src.hiddenCols);
   if (src.merges) dst.merges = src.merges.map((m) => ({ ...m }));

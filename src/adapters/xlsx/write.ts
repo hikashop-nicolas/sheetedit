@@ -200,7 +200,10 @@ export function setXlsxColWidth(sheet: Sheet, col: number, px: number): void {
 }
 
 // Set a single row's height (px) on its <row>, creating the row element if absent.
-export function setXlsxRowHeight(sheet: Sheet, row: number, px: number): void {
+// `auto` records a height fitted to the content, which Excel keeps fitting.
+export function setXlsxRowHeight(sheet: Sheet, row: number, px: number, auto = false): void {
+  if (auto) (sheet.autoRows ??= new Set()).add(row);
+  else sheet.autoRows?.delete(row);
   if (!sheet.rowHeights) sheet.rowHeights = new Map();
   sheet.rowHeights.set(row, px);
   const doc = sheet.doc;
@@ -208,8 +211,9 @@ export function setXlsxRowHeight(sheet: Sheet, row: number, px: number): void {
   if (!doc || !sd) return;
   const ns = doc.documentElement.namespaceURI || SS_MAIN;
   const pt = (px * 3) / 4;
-  let rowEl: Element | undefined;
-  for (const re of Array.from(sd.children)) {
+  let rowEl: Element | undefined = sd.children[row - 1]; // where a sheet without gaps has it
+  if (rowEl?.getAttribute("r") !== String(row)) rowEl = undefined;
+  for (const re of rowEl ? [] : Array.from(sd.children)) {
     if (re.localName === "row" && Number(re.getAttribute("r") || "0") === row) {
       rowEl = re;
       break;
@@ -229,7 +233,8 @@ export function setXlsxRowHeight(sheet: Sheet, row: number, px: number): void {
     sd.insertBefore(rowEl, next);
   }
   rowEl.setAttribute("ht", String(pt));
-  rowEl.setAttribute("customHeight", "1");
+  if (auto) rowEl.removeAttribute("customHeight");
+  else rowEl.setAttribute("customHeight", "1");
   sheet.layoutDirty = true;
 }
 

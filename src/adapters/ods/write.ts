@@ -741,13 +741,17 @@ export function setOdsColWidth(wb: Workbook, sheet: Sheet, col: number, px: numb
 }
 
 // Set one row's height (px) by giving its row a row style (re-emitted by writeOds).
-export function setOdsRowHeight(wb: Workbook, sheet: Sheet, row: number, px: number): void {
+// `auto` records a height fitted to the content, which the office keeps fitting.
+export function setOdsRowHeight(wb: Workbook, sheet: Sheet, row: number, px: number, auto = false): void {
+  if (auto) (sheet.autoRows ??= new Set()).add(row);
+  else sheet.autoRows?.delete(row);
   (sheet.rowHeights ??= new Map()).set(row, px);
   const doc = wb.contentDoc;
   if (!doc) return;
   const st = doc.createElementNS(ODS.style, "style:style");
   const p = doc.createElementNS(ODS.style, "style:table-row-properties");
   p.setAttributeNS(ODS.style, "style:row-height", `${(px / 96) * 2.54}cm`);
+  if (auto) p.setAttributeNS(ODS.style, "style:use-optimal-row-height", "true");
   p.setAttributeNS(ODS.fo, "fo:break-before", "auto");
   st.appendChild(p);
   const name = internOdsStyle(doc, ensureOdsAutoStyles(doc), "table-row", "ro", st);

@@ -6,7 +6,7 @@ import type { Sheet, Workbook } from "./model";
 /** The fields only a parsed worksheet can fill. Everything else on a sheet is known up front. */
 const LOADED_FIELDS = [
   "cells", "maxRow", "maxCol", "doc", "sheetData", "codeName", "hideGridLines",
-  "colWidths", "maxDigitWidth", "rowHeights", "defaultRowHeight", "defaultColWidth",
+  "colWidths", "maxDigitWidth", "rowHeights", "autoRows", "defaultRowHeight", "defaultColWidth",
   "hiddenRows", "hiddenCols", "rowOutline", "colOutline", "rowCollapsed", "colCollapsed",
   "summaryBelow", "summaryRight", "merges", "validations", "condFormats", "charts", "images",
   "shapes", "controls", "sparklines", "freeze", "paneSplit", "printSetup", "protection", "autoFilter",

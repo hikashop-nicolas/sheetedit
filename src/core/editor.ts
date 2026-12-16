@@ -13,6 +13,7 @@ import { anchorRect, placePopup } from "./ui/place";
 import { setupFloatBar } from "./ui/floatbar";
 import { UndoHistory, applyFields, snapFields, type CellFields, type UndoCellChange } from "./history";
 import type { Cell, CellStyle, DataValidation, Phonetic, ShapeGeom, Sheet, StyleChange, Workbook, SheetControl } from "./model";
+import { fittedRows, refitRows, textRowHeight } from "./row-fit";
 import { cannotOverflow, fontPx } from "./spill";
 import { localDateEditText, localDisplay, localNumberInput } from "./regional";
 import { formulaToLocal, inputFromLocal } from "./formula-locale";
@@ -1553,17 +1554,28 @@ export function createSheetEditor(
     const positions = selPositions(sheet);
     const foldRuns = isRunStyleChange(change); // a run-applicable change must also update rich cells
     let touchedRuns = false;
+    let resized: { r: number; from: number; to: number }[] = [];
+    const setAutoRow = (r: number, px: number): void => {
+      if (wb.kind === "ods") setOdsRowHeight(wb, sheet, r, px, true);
+      else setXlsxRowHeight(sheet, r, px, true);
+    };
     recordCells(positions, () => {
       for (const pos of positions) {
         const cell = ensureCell(sheet, pos.r, pos.c);
         setCellStyle(sheet, cell, change);
         if (foldRuns && cell.richRuns?.length) { const runs = setRunStyle(cell.richRuns, 0, cell.value.length, change); cell.richRuns = runsUniform(runs, cell) ? undefined : runs; cell.edited = true; touchedRuns = true; }
       }
+      // A height the file fitted to the old size would clip the new one in other programs too.
+      if (change.fontSize !== undefined) resized = refitRows(sheet, new Set(positions.map((p) => p.r)), sheet.defaultRowHeight ?? ROW_H);
+      for (const x of resized) setAutoRow(x.r, x.to);
+    }, {
+      undoExtra: () => { for (const x of resized) setAutoRow(x.r, x.from); },
+      redoExtra: () => { for (const x of resized) setAutoRow(x.r, x.to); },
     });
     mark();
     // Wrap toggles or wrap cells change row heights, so full re-render; a rich-cell run update needs
     // its overlay rebuilt; everything else patches the rendered cells in place, keeping focus/scroll.
-    if (touchedRuns || change.wrap !== undefined || positions.some((p) => getCell(sheet, p.r, p.c)?.cellStyle?.wrap)) renderGrid();
+    if (touchedRuns || change.wrap !== undefined || change.fontSize !== undefined || positions.some((p) => getCell(sheet, p.r, p.c)?.cellStyle?.wrap)) renderGrid();
     else patchStyle(positions);
     syncToolbar(); // reflect the new state on the toggle buttons (bold, align, ...)
   };
@@ -3286,6 +3298,7 @@ export function createSheetEditor(
     // re-render. Otherwise just refresh displays.
     if (
       getCell(sheet, r, c)?.cellStyle?.wrap ||
+      textRowHeight(getCell(sheet, r, c)) > baseRowH ||
       dvForCell(sheet, r, c) ||
       sheet.condFormats?.length ||
       spilledRows.has(r) || // a neighbour's spill has to stop at the text just typed
@@ -3780,6 +3793,7 @@ export function createSheetEditor(
       const h = measureWrap(shownOf(cell) ?? cell.value, width, cell.cellStyle) + 2; // gridline buffer
       if (h > (sheet.defaultRowHeight ?? ROW_H)) wrapH.set(cell.row, Math.max(wrapH.get(cell.row) ?? 0, h));
     }
+    for (const [r, h] of fittedRows(sheet, sheet.defaultRowHeight ?? ROW_H)) wrapH.set(r, Math.max(wrapH.get(r) ?? 0, h));
   };
 
   // Effective row height / column width: a hidden line collapses to zero; otherwise the

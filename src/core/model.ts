@@ -323,6 +323,8 @@ export interface Sheet {
   maxDigitWidth?: number;
   /** 1-based row -> height in px (from the file's <row ht>), when specified. */
   rowHeights?: Map<number, number>;
+  /** Rows of rowHeights whose height the writer fitted to the content, not one set by hand. */
+  autoRows?: Set<number>;
   /** The sheet's own defaults for rows/columns with no explicit size, in px (xlsx
       <sheetFormatPr defaultRowHeight/defaultColWidth>). Absent = the grid's own. */
   defaultRowHeight?: number;

@@ -504,6 +504,7 @@ function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext): void {
   // Row heights: <row r ht customHeight hidden/>. ht is in points; convert to px (~4/3 px/pt).
   if (sheetData) {
     const rh = new Map<number, number>();
+    const autoRows = new Set<number>();
     const hiddenRows = new Set<number>();
     const rowOutline = new Map<number, number>();
     const rowCollapsed = new Set<number>();
@@ -513,12 +514,14 @@ function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext): void {
       if (!r) continue;
       const ht = Number(rowEl.getAttribute("ht") || "0");
       if (ht) rh.set(r, Math.round((ht * 4) / 3));
+      if (ht && !/^(1|true)$/.test(rowEl.getAttribute("customHeight") ?? "")) autoRows.add(r);
       if (rowEl.getAttribute("hidden") === "1" || rowEl.getAttribute("hidden") === "true") hiddenRows.add(r);
       const level = Number(rowEl.getAttribute("outlineLevel") || "0");
       if (level > 0) rowOutline.set(r, level);
       if (rowEl.getAttribute("collapsed") === "1" || rowEl.getAttribute("collapsed") === "true") rowCollapsed.add(r);
     }
     if (rh.size) sheet.rowHeights = rh;
+    if (autoRows.size) sheet.autoRows = autoRows;
     if (hiddenRows.size) sheet.hiddenRows = hiddenRows;
     if (rowOutline.size) sheet.rowOutline = rowOutline;
     if (rowCollapsed.size) sheet.rowCollapsed = rowCollapsed;

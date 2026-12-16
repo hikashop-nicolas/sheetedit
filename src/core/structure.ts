@@ -541,8 +541,11 @@ export function applyLineOp(wb: Workbook, sheetIdx: number, op: LineOp, rewriteR
   }
 
   // Row heights / column widths follow their lines.
-  if (op.axis === "row") sheet.rowHeights = shiftNumMap(sheet.rowHeights, op);
-  else sheet.colWidths = shiftNumMap(sheet.colWidths, op);
+  if (op.axis === "row") {
+    sheet.rowHeights = shiftNumMap(sheet.rowHeights, op);
+    const auto = shiftNumMap(sheet.autoRows && new Map([...sheet.autoRows].map((r) => [r, 1])), op);
+    sheet.autoRows = auto && new Set(auto.keys());
+  } else sheet.colWidths = shiftNumMap(sheet.colWidths, op);
 
   recomputeExtent(sheet);
 

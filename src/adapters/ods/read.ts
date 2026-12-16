@@ -19,6 +19,7 @@ export interface OdsStyles {
   cell: Map<string, CellStyle>; // family table-cell -> resolved style
   colW: Map<string, number>; // family table-column -> width px
   rowH: Map<string, number>; // family table-row -> height px
+  rowAuto: Set<string>; // row styles whose height follows the content
   // family table-cell -> its <style:map> conditional-format entries (standard ODF CF).
   cfMap: Map<string, { cond: string; apply: string }[]>;
   // style:display-name -> style:name. calcext names a style by its DISPLAY name while
@@ -35,6 +36,7 @@ export function parseOdsStyles(docs: Document[]): OdsStyles {
   const rawText = new Map<string, { el: Element; parent?: string }>();
   const colW = new Map<string, number>();
   const rowH = new Map<string, number>();
+  const rowAuto = new Set<string>();
   const cfMap = new Map<string, { cond: string; apply: string }[]>();
   const displayName = new Map<string, string>();
   for (const doc of docs) {
@@ -58,6 +60,7 @@ export function parseOdsStyles(docs: Document[]): OdsStyles {
         const p = st.getElementsByTagName("style:table-row-properties")[0];
         const h = odsLenToPx(p?.getAttribute("style:row-height"));
         if (h) rowH.set(name, h);
+        if (h && p?.getAttribute("style:use-optimal-row-height") === "true") rowAuto.add(name);
       }
     }
   }
@@ -153,7 +156,7 @@ export function parseOdsStyles(docs: Document[]): OdsStyles {
     return merged;
   };
   for (const name of rawText.keys()) resolveText(name);
-  return { cell, colW, rowH, cfMap, displayName, text };
+  return { cell, colW, rowH, rowAuto, cfMap, displayName, text };
 }
 
 // Per-sheet view settings live in settings.xml (ODF view settings), keyed by sheet name: what is
@@ -760,6 +763,7 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
   collect(table);
   const rowOutline = new Map<number, number>();
   const rowHeights = new Map<number, number>();
+  const autoRows = new Set<number>();
   const hiddenRows = new Set<number>();
   const rowStyles = new Map<number, string>();
   const rowEls = new Map<number, Element>();
@@ -792,6 +796,7 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
     for (let k = 0; k < copies; k++) {
       const r = rowNum + 1 + k;
       if (rh) rowHeights.set(r, rh);
+      if (rh && styles.rowAuto.has(rowStyle!)) autoRows.add(r);
       if (rowHidden) hiddenRows.add(r);
       if (rowStyle) rowStyles.set(r, rowStyle);
       for (const pc of parsedCells) {
@@ -813,6 +818,7 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
     rowNum += rrep;
   }
   if (rowHeights.size) sheet.rowHeights = rowHeights;
+  if (autoRows.size) sheet.autoRows = autoRows;
   if (hiddenRows.size) sheet.hiddenRows = hiddenRows;
   if (rowOutline.size) sheet.rowOutline = rowOutline;
   if (rowStyles.size) sheet.odsRowStyles = rowStyles;

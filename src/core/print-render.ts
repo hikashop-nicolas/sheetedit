@@ -1,4 +1,5 @@
 import { localDisplay } from "./regional";
+import { fittedRows } from "./row-fit";
 import { cellDisplay, colToLetters, fontStack, getCell, key, type CellStyle, type Sheet, type Workbook } from "./model";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, MM_PER_INCH, PAPER_SIZES, effectivePrintArea, type HeaderFooter, type PrintSetup } from "./print";
 
@@ -45,8 +46,9 @@ export function pageGeom(setup: PrintSetup): PageGeom {
 
 const colWidth = (sheet: Sheet, c: number): number =>
   sheet.hiddenCols?.has(c) ? 0 : (sheet.colWidths?.get(c) ?? sheet.defaultColWidth ?? 96);
+const fitted = new WeakMap<Sheet, Map<number, number>>(); // rows grown to their text, worked out per layout
 const rowHeight = (sheet: Sheet, r: number): number =>
-  sheet.hiddenRows?.has(r) || sheet.filterHidden?.has(r) ? 0 : (sheet.rowHeights?.get(r) ?? sheet.defaultRowHeight ?? 24);
+  sheet.hiddenRows?.has(r) || sheet.filterHidden?.has(r) ? 0 : Math.max(sheet.rowHeights?.get(r) ?? sheet.defaultRowHeight ?? 24, fitted.get(sheet)?.get(r) ?? 0);
 
 /** Split a run of lines into pages: at a manual break, or when the next line would overflow. */
 function splitLines(lines: number[], sizeOf: (n: number) => number, capacity: number, breaks: Set<number>, repeatSize: number): number[][] {
@@ -87,6 +89,7 @@ export interface Pagination {
 
 /** Work out where the pages break for one sheet's print area. */
 export function paginate(sheet: Sheet, setup: PrintSetup, geom: PageGeom): Pagination {
+  fitted.set(sheet, fittedRows(sheet, sheet.defaultRowHeight ?? 24));
   const areas = effectivePrintArea(sheet, setup);
   const titleRows: number[] = [];
   const titleCols: number[] = [];
