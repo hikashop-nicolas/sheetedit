@@ -1,5 +1,6 @@
 import type { Cell, CellKind, CellStyle, Phonetic, Sheet, Workbook } from "../../core/model";
-import { ensureCell, firstByLocal, formatNumber, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, shiftFormula } from "../../core/model";
+import { colToLetters, ensureCell, firstByLocal, formatNumber, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, shiftFormula } from "../../core/model";
+import { resolvePartPath } from "./package";
 import { parseDxfs, readCondFormats } from "./condformat";
 import { readCharts } from "./chart-read";
 import { readImages } from "./image-read";
@@ -75,16 +76,22 @@ export interface RichString {
 // Parse a rich-text container (<si> in sharedStrings or <is> for an inline string) into its
 // base text and any phonetic (furigana) runs. rPh runs carry the reading over base[sb..eb);
 // they must not be folded into the text (that is the "東京トウキョウ" concatenation bug).
+/** Text with Excel's _xHHHH_ escapes resolved: "_x000D_" is a carriage return, "_x005F_" a literal "_". */
+export function decodeXstring(text: string): string {
+  return text.includes("_x") ? text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : text;
+}
+const tText = (el: Element | undefined): string => decodeXstring(el?.textContent ?? "");
+
 export function parseRichString(el: Element): RichString {
   let text = "";
   const phonetic: Phonetic[] = [];
   const runs: import("../../core/model").TextRun[] = [];
   let styledRuns = 0;
   for (const ch of Array.from(el.children)) {
-    if (ch.localName === "t") { text += ch.textContent ?? ""; runs.push({ text: ch.textContent ?? "" }); }
+    if (ch.localName === "t") { const tx = tText(ch); text += tx; runs.push({ text: tx }); }
     else if (ch.localName === "r") {
       let rtext = "";
-      for (const rc of Array.from(ch.children)) if (rc.localName === "t") rtext += rc.textContent ?? "";
+      for (const rc of Array.from(ch.children)) if (rc.localName === "t") rtext += tText(rc);
       text += rtext;
       const rPr = Array.from(ch.children).find((x) => x.localName === "rPr");
       const run: import("../../core/model").TextRun = { text: rtext };
@@ -104,7 +111,7 @@ export function parseRichString(el: Element): RichString {
       runs.push(run);
     } else if (ch.localName === "rPh") {
       const rt = Array.from(ch.children).find((x) => x.localName === "t");
-      phonetic.push({ sb: Number(ch.getAttribute("sb") || "0"), eb: Number(ch.getAttribute("eb") || "0"), reading: rt?.textContent ?? "" });
+      phonetic.push({ sb: Number(ch.getAttribute("sb") || "0"), eb: Number(ch.getAttribute("eb") || "0"), reading: tText(rt) });
     }
   }
   const out: RichString = { text };
@@ -408,7 +415,7 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
       "id",
     );
     let target = (rid && rels.get(rid)) || `worksheets/sheet${n}.xml`;
-    const path = target.startsWith("/") ? target.slice(1) : "xl/" + target.replace(/^\.\//, "");
+    const path = resolvePartPath("xl/", target);
     const wsFile = files[path];
     // <sheet state="hidden"|"veryHidden">: a tab the workbook does not show.
     const state = (sheetEl.getAttribute("state") ?? "").toLowerCase();
@@ -787,9 +794,13 @@ export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichStri
   // its offset so recalc (and a possible de-share on save) can treat it normally.
   const sharedMasters = new Map<string, { row: number; col: number; formula: string }>();
   const sharedChildren: Cell[] = [];
+  let prevRow = 0;
   for (const rowEl of Array.from(sheetData.getElementsByTagName("row"))) {
     const rAttr = rowEl.getAttribute("r");
-    let rowNum = rAttr ? Number(rAttr) : 0;
+    // A row without r is the one after the previous row, as Excel reads it.
+    let rowNum = rAttr ? Number(rAttr) : prevRow + 1;
+    if (!rAttr) rowEl.setAttribute("r", String(rowNum)); // the writer finds rows by r
+    prevRow = rowNum;
     let colCursor = 0;
     for (const c of Array.from(rowEl.children)) {
       if (c.localName !== "c") continue;
@@ -804,13 +815,14 @@ export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichStri
         colCursor = col;
       } else {
         col = ++colCursor;
+        if (row) c.setAttribute("r", colToLetters(col) + row);
       }
       if (!row) continue;
       const t = c.getAttribute("t");
       const fEl = firstByLocal(c, "f");
       const vEl = firstByLocal(c, "v");
       const isEl = firstByLocal(c, "is");
-      const formulaText = fEl?.textContent?.trim();
+      const formulaText = fEl ? decodeXstring(fEl.textContent ?? "").trim() : undefined;
       const formula = formulaText ? formulaText : undefined;
 
       let value = "";
@@ -830,7 +842,7 @@ export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichStri
         richRuns = ss.runs;
         kind = "s";
       } else if (t === "str") {
-        value = vEl?.textContent ?? "";
+        value = tText(vEl ?? undefined);
         kind = "s";
       } else if (t === "b") {
         value = vEl?.textContent === "1" ? "TRUE" : "FALSE";
@@ -872,6 +884,8 @@ export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichStri
       };
       // Legacy array formula: the top-left cell carries <f t="array" ref="A1:C3">.
       if (fEl?.getAttribute("t") === "array") cell.arrayRef = fEl.getAttribute("ref") ?? undefined;
+      // Excel marks a dynamic-array formula with cell metadata (cm); one without it is read the old way.
+      else if (formula && !c.hasAttribute("cm")) cell.implicit = true;
       // A formula cell takes its style's format even with no number cached yet: an openpyxl
       // total arrives empty, and the value computed on open must still show as the file says.
       if (kind !== "n" && formula) {

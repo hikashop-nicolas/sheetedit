@@ -211,6 +211,9 @@ export interface Cell {
   col: number; // 1-based
   /** Canonical/editable value: the literal, or the cached result for a formula cell. */
   value: string;
+  /** A formula from a file saved without dynamic arrays: a range it yields gives the value on
+      the cell's own row or column, as Excel reads it, instead of spilling. */
+  implicit?: boolean;
   /** Phonetic guide (furigana) runs for a Japanese string cell, shown as ruby in the grid;
       the value stays the base text. Preserved untouched in the file's shared/inline string. */
   phonetic?: Phonetic[];
@@ -1002,8 +1005,28 @@ export function shiftFormula(formula: string, dr: number, dc: number): string {
 // XML helpers
 // ---------------------------------------------------------------------------
 
+/** A part written with a prefixed root namespace (<x:worksheet xmlns:x=...>, as the Open XML SDK
+    does) made the default one, so lookups by plain tag name find its elements. */
+const SPREADSHEETML = ["http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main"];
+
+export function unprefixRoot(text: string): string {
+  const m = /<([A-Za-z_][\w.-]*)(?::([A-Za-z_][\w.-]*))?\b[^>]*>/.exec(text.replace(/<\?[^]*?\?>|<!--[^]*?-->|<!DOCTYPE[^>]*>/g, (s) => " ".repeat(s.length)));
+  if (!m?.[2]) return text; // the root has no prefix
+  const p = m[1]!;
+  const root = m[0];
+  const uri = new RegExp(`\\sxmlns:${p}\\s*=\\s*["']([^"']*)["']`).exec(root)?.[1];
+  // Only SpreadsheetML: drawing, theme, chart and ODF parts are read by their prefixed names.
+  if (/\sxmlns\s*=/.test(root) || !uri || !SPREADSHEETML.includes(uri)) return text;
+  if (new RegExp(`\\s${p}:[\\w.-]+\\s*=`).test(text)) return text; // prefixed attributes would lose their binding
+  const head = text.slice(0, m.index);
+  const body = text.slice(m.index)
+    .replace(new RegExp(`<(/?)${p}:`, "g"), "<$1")
+    .replace(new RegExp(`(\\s)xmlns:${p}(\\s*=)`), "$1xmlns$2");
+  return head + body;
+}
+
 export const parseXml = (file: Uint8Array): Document => {
-  const doc = new DOMParser().parseFromString(strFromU8(file), "application/xml");
+  const doc = new DOMParser().parseFromString(unprefixRoot(strFromU8(file)), "application/xml");
   if (doc.getElementsByTagName("parsererror").length) throw new Error("corrupt workbook XML");
   return doc;
 };

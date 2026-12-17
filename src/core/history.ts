@@ -13,6 +13,7 @@ export interface CellFields {
   displayRaw?: boolean;
   formula?: string;
   odfFormula?: string;
+  implicit?: boolean;
   style?: string;
   cellStyle?: CellStyle;
   fDirty?: boolean;
@@ -47,6 +48,7 @@ export function snapFields(cell: Cell | undefined): CellFields | null {
     displayRaw: cell.displayRaw,
     formula: cell.formula,
     odfFormula: cell.odfFormula,
+    implicit: cell.implicit,
     style: cell.style,
     cellStyle: cell.cellStyle
       ? { ...cell.cellStyle, borders: cell.cellStyle.borders ? { ...cell.cellStyle.borders } : undefined }
@@ -90,6 +92,7 @@ export function applyFields(sheet: Sheet, r: number, c: number, f: CellFields | 
   cell.displayRaw = f.displayRaw;
   cell.formula = f.formula;
   cell.odfFormula = f.odfFormula;
+  cell.implicit = f.implicit;
   cell.style = f.style;
   cell.cellStyle = f.cellStyle;
   if (cell.numFmt !== f.numFmt) cell.numFmtDirty = true;

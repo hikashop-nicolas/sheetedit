@@ -13,6 +13,7 @@ import { writeOdsShapes } from "../adapters/ods/shape-write";
 import { recalc } from "./recalc";
 import { normalizeSheetSpans } from "./sheet-span";
 import { readXlsx, writeXlsx } from "../adapters/xlsx";
+import { normalizeXlsxPackage } from "../adapters/xlsx/package";
 import { looksLikeXls, readXls, writeXls } from "../adapters/xls";
 import { readSheetText, sniffSheetText } from "../adapters/tabular";
 // ---------------------------------------------------------------------------
@@ -65,6 +66,8 @@ export function readWorkbook(bytes: Uint8Array, opts: ReadOptions = {}, preunzip
     if (looksTextual(bytes)) return readCsvBytes(bytes);
     throw new Error("not a valid workbook file (unreadable archive)");
   }
+  if (!files["xl/workbook.xml"] && Object.keys(files).some((k) => /^_rels[\\/]\.rels$/i.test(k))) files = normalizeXlsxPackage(files);
+  else if (files["xl/workbook.xml"] && Object.keys(files).some((k) => k.includes("\\"))) files = normalizeXlsxPackage(files);
   if (files["xl/workbook.xml"]) return readXlsx(files, { lazySheets: opts.lazySheets });
   if (files["content.xml"]) {
     const mt = files["mimetype"] ? strFromU8(files["mimetype"]) : "";
@@ -178,6 +181,7 @@ export function setCellInput(sheet: Sheet, row: number, col: number, raw: string
     if (cell.formula !== nf) cell.fDirty = true;
     cell.formula = nf;
     cell.odfFormula = undefined;
+    cell.implicit = undefined;
     cell.edited = true;
     // The new content replaces any per-run rich text / furigana the old string carried.
     cell.richRuns = undefined;

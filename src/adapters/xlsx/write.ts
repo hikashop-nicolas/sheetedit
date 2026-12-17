@@ -1,6 +1,14 @@
 import type { Cell, DataValidation, DvSpec, Sheet, Workbook } from "../../core/model";
 import { colToLetters, ensureCell, firstByLocal, parseXmlOpt, removeByLocal, serializeXml } from "../../core/model";
 import { colWidthToPx } from "./read";
+
+/** Text in Excel's escaped form: a literal "_xHHHH_" keeps its "_" as "_x005F_", and a carriage
+    return or control character, which XML cannot carry, becomes "_xHHHH_". */
+export function encodeXstring(text: string): string {
+  return text
+    .replace(/_(?=x[0-9A-Fa-f]{4}_)/g, "_x005F_")
+    .replace(/[\x00-\x08\x0B\x0C\x0D\x0E-\x1F\uFFFE\uFFFF]/g, (ch) => `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
+}
 import { SS_MAIN, ensureXlsxCellEl } from "./shared";
 import { writeXlsxCharts } from "./chart-write";
 import { writeXlsxImages } from "./image-write";
@@ -61,7 +69,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
   if (cell.formula != null) {
     if (!keepF) {
       const f = doc.createElementNS(ns, "f");
-      f.textContent = cell.formula;
+      f.textContent = encodeXstring(cell.formula);
       c.appendChild(f);
     }
     if (cell.kind === "n") {
@@ -77,7 +85,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
       c.removeAttribute("t");
     } else {
       c.setAttribute("t", "str");
-      addV(cell.value);
+      addV(encodeXstring(cell.value));
     }
     return;
   }
@@ -104,7 +112,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
         if (rPr) r.appendChild(rPr);
         const rt = doc.createElementNS(ns, "t");
         if (needsSpacePreserve(run.text)) rt.setAttribute("xml:space", "preserve");
-        rt.textContent = run.text;
+        rt.textContent = encodeXstring(run.text);
         r.appendChild(rt);
         is.appendChild(r);
       }
@@ -113,7 +121,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
     }
     const t = doc.createElementNS(ns, "t");
     if (needsSpacePreserve(cell.value)) t.setAttribute("xml:space", "preserve");
-    t.textContent = cell.value;
+    t.textContent = encodeXstring(cell.value);
     is.appendChild(t);
     // Furigana: emit the phonetic guide as <rPh> runs after the base text.
     for (const p of cell.phonetic ?? []) {
@@ -122,7 +130,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
       rPh.setAttribute("sb", String(p.sb));
       rPh.setAttribute("eb", String(p.eb));
       const rt = doc.createElementNS(ns, "t");
-      rt.textContent = p.reading;
+      rt.textContent = encodeXstring(p.reading);
       rPh.appendChild(rt);
       is.appendChild(rPh);
     }
