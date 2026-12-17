@@ -802,7 +802,8 @@ export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichStri
     if (!rAttr) rowEl.setAttribute("r", String(rowNum)); // the writer finds rows by r
     prevRow = rowNum;
     let colCursor = 0;
-    for (const c of Array.from(rowEl.children)) {
+    // A sibling walk: indexing a live children list is quadratic on 16384-cell rows in jsdom.
+    for (let c = rowEl.firstElementChild; c; c = c.nextElementSibling) {
       if (c.localName !== "c") continue;
       const ref = c.getAttribute("r");
       let row = rowNum;
