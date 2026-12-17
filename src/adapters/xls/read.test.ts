@@ -70,3 +70,23 @@ describe("password-protected .xls", () => {
     expect(xlsPasswordState(writeXls(readWorkbook(fixture())))).toBe("none");
   });
 });
+
+describe("odd BIFF streams", () => {
+  const rec = (type: number, data: number[]): number[] => [type & 255, type >> 8, data.length & 255, data.length >> 8, ...data];
+  const f64 = (n: number): number[] => Array.from(new Uint8Array(new Float64Array([n]).buffer));
+
+  it("reads a bare stream whose BOF has its type bytes swapped", () => {
+    const bytes = new Uint8Array([
+      ...rec(0x0809, [0, 0, 0, 0x10, 0, 0, 0, 0]),
+      ...rec(0x0203, [1, 0, 2, 0, 0, 0, ...f64(42)]), // NUMBER at C2
+      ...rec(0x000a, []),
+    ]);
+    const s = readWorkbook(bytes).sheets[0]!;
+    expect(getCell(s, 2, 3)?.value).toBe("42");
+  });
+
+  it("takes any 0x05xx BOF version as BIFF5", () => {
+    const bytes = new Uint8Array([...rec(0x0809, [0x80, 5, 0x10, 0, 0, 0, 0, 0]), ...rec(0x000a, [])]);
+    expect(readXlsBook(bytes).biff).toBe(5);
+  });
+});

@@ -28,6 +28,8 @@ export class XlsPasswordError extends Error {
 
 const BOF_TYPES = new Set([0x0009, 0x0209, 0x0409, 0x0809]);
 const DEFAULT_PASSWORD = "VelvetSweatshop";
+// Cell records of every BIFF version: NUMBER, LABEL, BOOLERR, RK, MULRK, LABELSST, FORMULA, BLANK.
+const CELL_TYPES = new Set([0x0003, 0x0004, 0x0005, 0x0006, 0x0203, 0x0204, 0x0205, 0x0206, 0x0406, 0x027e, 0x00bd, 0x00fd, 0x0201]);
 
 /** Whether these bytes are a raw BIFF2-4 stream (not wrapped in a compound file). */
 export const isRawBiff = (b: Uint8Array): boolean => b.length >= 8 && BOF_TYPES.has(b[0]! | (b[1]! << 8)) && (b[2]! | (b[3]! << 8)) >= 4 && (b[2]! | (b[3]! << 8)) <= 20;
@@ -126,7 +128,8 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
     if (r.type === 0x0209) return 3;
     if (r.type === 0x0409) return 4;
     const v = r.data.length >= 2 ? r.data[0]! | (r.data[1]! << 8) : 0x600;
-    return v === 0x500 ? 5 : v === 0x400 ? 4 : v === 0x300 ? 3 : v === 0x200 || v === 0x7 ? 2 : 8;
+    // Writers vary the minor byte (0x0580 is seen), so go by the major one.
+    return v >= 0x600 || v === 0 ? 8 : v >= 0x500 ? 5 : v >= 0x400 ? 4 : v >= 0x300 ? 3 : 2;
   };
   biff = bofVersion(first);
   const bofDt = first.data.length >= 4 ? first.data[2]! | (first.data[3]! << 8) : 0x10;
@@ -243,12 +246,16 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
       } else if (r.type === 0x000a) depth = Math.max(0, depth - 1);
     }
   }
+  // Still no sheet, yet the stream holds cells: a single-sheet stream with an odd BOF (some writers swap
+  // its type bytes). Read it as one sheet.
+  const cellsInStream = (): boolean => { for (const r of records(stream)) if (CELL_TYPES.has(r.type)) return true; return false; };
+  const asSingle = single || (!bound.length && cellsInStream());
   const blips = dggParts.length ? readBlipStore(concatAll(dggParts)) : [];
   dggParts = [];
   // Sheet names for formulas follow BOUNDSHEET order, charts included.
   const allNames = bound.map((b) => b.name);
   const ctxBase = makeContext(book, allNames, names5);
-  if (single) {
+  if (asSingle) {
     const sh = newSheet("Sheet1", 0);
     readSheet(stream, 0, sh, book, ctxBase, blips, true);
     book.sheets.push(sh);
