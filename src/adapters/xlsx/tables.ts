@@ -22,6 +22,8 @@ export interface WorkbookTable {
   r2: number;
   c2: number;
   headerRows: number; // 0 or 1
+  /** 1 when the table ends on a totals row (totalsRowCount), which is not part of its data. */
+  totalsRows?: number;
 }
 
 type MTable = Extract<MValue, { kind: "table" }>;
@@ -103,6 +105,7 @@ export function listWorkbookTables(wb: Workbook): WorkbookTable[] {
       sheetIndex: sheetOfTable.get(path) ?? 0,
       ...ref,
       headerRows: headerAttr === null ? 1 : Number(headerAttr) > 0 ? 1 : 0,
+      totalsRows: Number(root.getAttribute("totalsRowCount") ?? 0) > 0 ? 1 : 0,
     });
   }
   return out;

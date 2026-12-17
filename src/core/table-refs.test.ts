@@ -12,12 +12,13 @@ const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 /** A workbook with Table1 over A1:C4 on Sheet1 (header + 3 rows), plus the given formula cells. */
-function tableWorkbook(formulas: Record<string, string>): Uint8Array {
+function tableWorkbook(formulas: Record<string, string>, totals = false): Uint8Array {
   const data = [
     ["Day", "Units", "Total"],
     ["Mon", 10, 100],
     ["Tue", 20, 200],
     ["Mon", 5, 50],
+    ...(totals ? [["Total", 35, 350]] : []),
   ];
   const rows = data
     .map((row, r) => {
@@ -40,7 +41,7 @@ function tableWorkbook(formulas: Record<string, string>): Uint8Array {
     "xl/_rels/workbook.xml.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
     "xl/worksheets/sheet1.xml": strToU8(`<worksheet xmlns="${MAIN}" xmlns:r="${R}"><sheetData>${rows}${extra}</sheetData><tableParts count="1"><tablePart r:id="rIdT"/></tableParts></worksheet>`),
     "xl/worksheets/_rels/sheet1.xml.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdT" Type="${R}/table" Target="../tables/table1.xml"/></Relationships>`),
-    "xl/tables/table1.xml": strToU8(`<table xmlns="${MAIN}" id="1" name="Table1" displayName="Table1" ref="A1:C4" headerRowCount="1"><tableColumns count="3"><tableColumn id="1" name="Day"/><tableColumn id="2" name="Units"/><tableColumn id="3" name="Total"/></tableColumns></table>`),
+    "xl/tables/table1.xml": strToU8(`<table xmlns="${MAIN}" id="1" name="Table1" displayName="Table1" ref="${totals ? "A1:C5" : "A1:C4"}" headerRowCount="1"${totals ? ' totalsRowCount="1"' : ""}><tableColumns count="3"><tableColumn id="1" name="Day"/><tableColumn id="2" name="Units"/><tableColumn id="3" name="Total"/></tableColumns></table>`),
   });
 }
 
@@ -91,5 +92,15 @@ describe("structured table references", () => {
 
   it("does not touch a bracket inside a string literal", () => {
     expect(valueAt(tableWorkbook({ E10: '"Table1[Units]"' }), "E10").value).toBe("Table1[Units]");
+  });
+});
+
+describe("a table with a totals row", () => {
+  it("leaves the totals row out of the data and points #Totals at it", () => {
+    const wb = tableWorkbook({ E10: "COUNTA(Table1[Day])", E11: "SUM(Table1[Units])", E12: "Table1[[#Totals],[Units]]", E13: "ROWS(Table1)" }, true);
+    expect(valueAt(wb, "E10").value).toBe("3");
+    expect(valueAt(wb, "E11").value).toBe("35");
+    expect(valueAt(wb, "E12").value).toBe("35");
+    expect(valueAt(wb, "E13").value).toBe("3");
   });
 });

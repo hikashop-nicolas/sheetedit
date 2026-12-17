@@ -8,7 +8,7 @@ import { listWorkbookTables, type WorkbookTable } from "../adapters/xlsx/tables"
 // table - showed the file's stored value and a "could not evaluate" note for every one of them.
 // They are rewritten to plain ranges before the formula is parsed, the same way LET is expanded.
 //
-// A selector we cannot honestly resolve (a totals row, which the model does not track; a column
+// A selector we cannot honestly resolve (a totals row the table does not have; a column
 // name that is not there) is replaced by a call to a function that does not exist, so the parse
 // stops and the cell keeps the file's stored value under a "could not be evaluated" note. Leaving
 // the text alone was worse: the engine read the bare table name and quietly produced a number.
@@ -74,23 +74,27 @@ function resolveOne(wb: Workbook, tables: WorkbookTable[], name: string, inner: 
   if (!tbl || !sheet) return null;
   const columns = columnsOf(wb, tbl);
 
+  const last = tbl.r2 - (tbl.totalsRows ?? 0); // the last data row, above any totals row
   let r1 = tbl.r1 + tbl.headerRows;
-  let r2 = tbl.r2;
+  let r2 = last;
   let band: { from: number; to: number } = { from: 0, to: columns.length - 1 };
 
   for (const part of splitParts(inner)) {
     const sel = bare(part).toLowerCase();
     if (sel === "#all") { r1 = tbl.r1; r2 = tbl.r2; continue; }
-    if (sel === "#data") { r1 = tbl.r1 + tbl.headerRows; r2 = tbl.r2; continue; }
+    if (sel === "#data") { r1 = tbl.r1 + tbl.headerRows; r2 = last; continue; }
     if (sel === "#headers") {
       if (!tbl.headerRows) return null; // no header row to point at
       r1 = tbl.r1; r2 = tbl.r1;
       continue;
     }
-    // A totals row is not in the model, so pointing at one would be a guess.
-    if (sel === "#totals") return null;
+    if (sel === "#totals") {
+      if (!tbl.totalsRows) return null; // no totals row to point at
+      r1 = tbl.r2; r2 = tbl.r2;
+      continue;
+    }
     if (sel === "#this row" || part.startsWith("@")) {
-      if (row < tbl.r1 + tbl.headerRows || row > tbl.r2) return null; // the formula is outside the table
+      if (row < tbl.r1 + tbl.headerRows || row > last) return null; // the formula is outside the table body
       r1 = row; r2 = row;
       const rest = part.startsWith("@") ? part.slice(1).trim() : "";
       if (rest) {
@@ -158,6 +162,7 @@ export function tableBodyRef(wb: Workbook, name: string): string | undefined {
   const sheet = tbl && wb.sheets[tbl.sheetIndex];
   if (!tbl || !sheet) return undefined;
   const r1 = tbl.r1 + tbl.headerRows;
-  if (tbl.r2 < r1) return undefined;
-  return `${quoteSheet(sheet.name)}!$${colToLetters(tbl.c1)}$${r1}:$${colToLetters(tbl.c2)}$${tbl.r2}`;
+  const r2 = tbl.r2 - (tbl.totalsRows ?? 0);
+  if (r2 < r1) return undefined;
+  return `${quoteSheet(sheet.name)}!$${colToLetters(tbl.c1)}$${r1}:$${colToLetters(tbl.c2)}$${r2}`;
 }
