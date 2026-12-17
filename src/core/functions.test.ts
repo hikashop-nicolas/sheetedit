@@ -245,6 +245,96 @@ describe("text and dates as Excel reads them", () => {
     expect(ev("ISOWEEKNUM(44197)")).toBe("53"); // Friday 2021-01-01
     expect(ev("ISOWEEKNUM(1)")).toBe("52");
   });
+  it("rounds up and down the 15-digit value", () => {
+    expect(ev("ROUNDUP(4158000*1.0000000000000001,-1)")).toBe("4158000");
+    expect(ev("ROUNDUP(0.1+0.2,1)")).toBe("0.3");
+    expect(ev("ROUNDUP(-2.31,1)")).toBe("-2.4");
+    expect(ev("ROUNDDOWN(-2.39,1)")).toBe("-2.3");
+    expect(ev("ROUNDUP(1234,-2)")).toBe("1300");
+    expect(ev('ROUNDUP("a",1)')).toBe("#VALUE!");
+  });
+  it("truncates, trims and divides as Excel does", () => {
+    expect(ev("TRUNC(1.239,2)")).toBe("1.23");
+    expect(ev("TRUNC(-1.239,1)")).toBe("-1.2");
+    expect(ev("TRUNC(1234,-2)")).toBe("1200");
+    expect(ev('TRIM("  hello    world  ")')).toBe("hello world");
+    expect(ev("GCD(A1:A3)")).toBe("1");
+    expect(ev("GCD(12,8)")).toBe("4");
+    expect(ev("LCM(4,6)")).toBe("12");
+    expect(ev("QUOTIENT(3,0)")).toBe("#DIV/0!");
+    expect(ev("FLOOR(1,0)")).toBe("#DIV/0!");
+    expect(ev("FLOOR(-2.5,2)")).toBe("-4");
+    expect(ev("FLOOR(-11,-2)")).toBe("-10");
+    expect(ev("DEC2HEX(549755813888)")).toBe("#NUM!");
+    expect(ev('REPT("*",9.99)')).toBe("*********");
+    expect(ev('REPT("ab",-1)')).toBe("#VALUE!");
+  });
+  it("counts blanks with an empty COUNTIF criterion", () => {
+    expect(ev('COUNTIF(A1:A8,"")')).toBe("3");
+    expect(ev('COUNTIF(A1:A8,"<>")')).toBe("5");
+    expect(ev("COUNTIF(A1:A5,1)")).toBe("2");
+  });
+  it("reads dates in Excel's 1900 calendar", () => {
+    expect(ev("DAY(0)")).toBe("0");
+    expect(ev("MONTH(0)")).toBe("1");
+    expect(ev("YEAR(0)")).toBe("1900");
+    expect(ev("DAY(60)")).toBe("29");
+    expect(ev("DAY(61)")).toBe("1");
+    expect(ev("DATE(1900,1,22222)")).toBe("22222");
+    expect(ev("DATE(2024,14,1)")).toBe("45689"); // 2025-02-01
+    expect(ev("WEEKNUM(DATE(2009,11,2),1)")).toBe("45");
+    expect(ev("WEEKNUM(DATE(1995,1,1),2)")).toBe("1");
+    expect(ev("WEEKNUM(DATE(2024,1,7))")).toBe("2");
+    expect(ev("WEEKNUM(DATE(2024,1,6))")).toBe("1");
+    expect(ev("WEEKNUM(DATE(2021,1,1),21)")).toBe("53");
+  });
+  it("resolves names spelled like column letters", () => {
+    const named = (formula: string, names: [string, string][]): string => {
+      const wb = readCsv("3,4\n5,6\n");
+      const s = wb.sheets[0]!;
+      wb.definedNames = new Map(names);
+      s.cells.set("9:9", { row: 9, col: 9, value: "", kind: "blank", formula } as never);
+      s.maxRow = 9; s.maxCol = 9;
+      recalc(wb);
+      return getCell(s, 9, 9)?.value ?? "";
+    };
+    expect(named("ATT/10", [["ATT", "Sheet1!$A$1"]])).toBe("0.3");
+    expect(named("SUM(A)", [["A", "Sheet1!$A$1:$B$1"]])).toBe("7");
+    expect(named("COUNT(b)+SUM(A:A)", [["B", "Sheet1!$A$2:$B$2"]])).toBe("10");
+    expect(named('IF("ATT"="ATT",$A$1,0)', [["ATT", "Sheet1!$B$2"]])).toBe("3");
+  });
+  it("matches SUMIF and COUNTIF criteria as Excel does", () => {
+    const d = "x,1,2\ny,3,4\nPollan,5,6\npollan,7,8\n";
+    expect(ev('SUMIF(A1:A4,"pollan",B1:B4)', d)).toBe("12"); // case-insensitive
+    expect(ev('SUMIF(A1:B4,"x",B1)', d)).toBe("1"); // the sum range takes the criteria shape
+    expect(ev('AVERAGEIF(A1:A4,"z",C1:C4)', d)).toBe("#DIV/0!");
+    expect(ev('COUNTIF(A1:C4,"<3")', d)).toBe("2"); // numbers only
+    expect(ev('COUNTIF(A1:C4,"<y")', d)).toBe("3"); // text only
+    expect(ev('COUNTIF(A1:C6,"<>x")', d)).toBe("17");
+  });
+  it("looks up as Excel does", () => {
+    const d = "x,1,2\ny,3,4\nx,5,6\n";
+    expect(ev("VLOOKUP(10,B1:C3,2,1)", d)).toBe("6"); // past the last key: the last row
+    expect(ev('VLOOKUP("Y",A1:C3,3,FALSE)', d)).toBe("4"); // any case
+    expect(ev("VLOOKUP(0,B1:C3,2)", d)).toBe("#N/A");
+    expect(ev("VLOOKUP(1,B1:C3,5,0)", d)).toBe("#REF!");
+    expect(ev("VLOOKUP(3,A1:C3,2)", d)).toBe("#N/A"); // numbers are not looked up among text
+    expect(ev("HLOOKUP(10,B1:C1,1,TRUE)", d)).toBe("2");
+    expect(ev("MATCH(4,{5,3,1},-1)", d)).toBe("1");
+  });
+  it("applies operators and IF element by element", () => {
+    const d = "x,1,2\ny,3,4\nx,5,6\n";
+    expect(ev("SUMPRODUCT(--(B1:B3>2))", d)).toBe("2");
+    expect(ev("SUMPRODUCT((B1:B3>2)*C1:C3)", d)).toBe("10");
+    expect(ev('SUM((A1:A3="x")*B1:B3)', d)).toBe("6");
+    expect(ev("SUMPRODUCT(--({1,3,5}=3))", d)).toBe("1");
+    expect(ev("SUM(B1:B3*{1;2;3})", d)).toBe("22");
+    expect(ev("OR(B2=B1:B3)", d)).toBe("TRUE");
+    expect(ev('SUM(IF(A1:A3="x",B1:B3))', d)).toBe("6");
+    expect(ev("MIN(IF(B1:B3>1,B1:B3))", d)).toBe("3");
+    expect(ev('INDEX($B$1:$B$3,SMALL(IF($A$1:$A$3="x",ROW($A$1:$A$3)),2))', d)).toBe("5");
+    expect(ev("SUM(ROW(A1:A3))", d)).toBe("6");
+  });
   it("refuses text arguments that are not numbers", () => {
     expect(ev('AVERAGE("a","b")')).toBe("#VALUE!");
     expect(ev('SUM("a",1)')).toBe("#VALUE!");

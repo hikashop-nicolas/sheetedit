@@ -10,8 +10,8 @@ import { regional } from "./regional";
 // statistics (MEDIAN / STDEV / PERCENTILE / ...), text (UPPER / SUBSTITUTE / TEXTJOIN / VALUE) and
 // SWITCH. Semantics follow Excel for the documented cases; see FUNCTIONS.md for known deviations.
 
-const FE = (FormulaParser as unknown as { FormulaError: { NA: unknown; VALUE: unknown; DIV0: unknown; NUM: unknown; new (n: string): object } }).FormulaError;
-const NA = FE.NA, VALUE = FE.VALUE, DIV0 = FE.DIV0, NUM = FE.NUM;
+const FE = (FormulaParser as unknown as { FormulaError: { NA: unknown; VALUE: unknown; DIV0: unknown; NUM: unknown; REF: unknown; new (n: string): object } }).FormulaError;
+const NA = FE.NA, VALUE = FE.VALUE, DIV0 = FE.DIV0, NUM = FE.NUM, REF = FE.REF;
 
 /** Every cell value of an argument, flattened row-major (blanks kept as null). */
 function flat(arg: unknown): unknown[] {
@@ -55,6 +55,17 @@ function matchCriteria(value: unknown, criteria: unknown): boolean {
       case "<>": return v !== opNum; default: return v === opNum;
     }
   }
+  if (op !== "=" && op !== "<>") {
+    // A relational criterion only compares like with like: numbers, booleans or text.
+    const date = Number.isFinite(opNum) ? undefined : parseDateInput(operand, regional().dayOrder)?.serial;
+    const bool = /^(TRUE|FALSE)$/i.test(operand) ? operand.toUpperCase() === "TRUE" : undefined;
+    if (Number.isFinite(opNum) || date != null) {
+      if (typeof value !== "number") return false;
+      return relate(value < (date ?? opNum) ? -1 : value > (date ?? opNum) ? 1 : 0, op);
+    }
+    if (bool != null) return typeof value === "boolean" && relate(Number(value) - Number(bool), op);
+    if (typeof value !== "string" || value === "") return false;
+  }
   const sv = text(value);
   if (op === "=" || op === "<>") {
     // An empty criteria ("=") matches blank cells; otherwise compare with wildcards.
@@ -62,11 +73,43 @@ function matchCriteria(value: unknown, criteria: unknown): boolean {
     return op === "<>" ? !hit : hit;
   }
   // A relational operator against text compares case-insensitively.
-  const c = sv.toLowerCase() < operand.toLowerCase() ? -1 : sv.toLowerCase() > operand.toLowerCase() ? 1 : 0;
+  return relate(sv.toLowerCase() < operand.toLowerCase() ? -1 : sv.toLowerCase() > operand.toLowerCase() ? 1 : 0, op);
+}
+
+function relate(c: number, op: string): boolean {
   switch (op) {
     case ">": return c > 0; case ">=": return c >= 0;
     case "<": return c < 0; default: return c <= 0;
   }
+}
+
+type RefToken = { ref?: { sheet?: string; row?: number; col?: number; from?: { row: number; col: number }; to?: { row: number; col: number } } };
+type FnContext = { utils: { extractRefValue(a: unknown): { val: unknown } } };
+
+/** SUMIF's sum range takes the criteria range's shape from its own top-left cell, as in Excel. */
+function resized(sum: RefToken, like: RefToken): RefToken {
+  const s = sum.ref, l = like.ref;
+  if (!s || !l) return sum;
+  const top = s.from ?? { row: s.row!, col: s.col! };
+  const h = l.from ? l.to!.row - l.from.row : 0, w = l.from ? l.to!.col - l.from.col : 0;
+  return { ref: { sheet: s.sheet, from: top, to: { row: top.row + h, col: top.col + w } } };
+}
+
+/** SUMIF/AVERAGEIF: the parser hands them raw reference tokens and its context first. */
+function sumIf(average: boolean) {
+  return (ctx: FnContext, range: RefToken, crit: unknown, sumRange?: RefToken | null): unknown => {
+    const get = (a: unknown): unknown => (a == null ? null : ctx.utils.extractRefValue(a).val);
+    const c = asScalar(get(crit));
+    if (c instanceof FE) return c;
+    const r = flat(get(range));
+    const s = sumRange ? flat(get(resized(sumRange, range))) : r;
+    let sum = 0, n = 0;
+    for (let i = 0; i < r.length; i++) {
+      const v = s[i];
+      if (typeof v === "number" && matchCriteria(r[i], c)) { sum += v; n++; }
+    }
+    return average ? (n ? sum / n : DIV0) : sum;
+  };
 }
 
 /** Indices of the criteria-range cells satisfying every (range, criteria) pair. */
@@ -82,28 +125,60 @@ function matchingIndices(pairs: unknown[]): number[] | null {
 
 // --- lookup -----------------------------------------------------------------
 
-/** MATCH(lookup, array, [type]) -> 1-based position, or #N/A. */
-function MATCH(lookup: unknown, array: unknown, type?: unknown): unknown {
-  const v = asScalar(lookup);
-  const arr = flat(array);
-  const mt = type === undefined ? 1 : asNumber(type, 1);
-  if (mt === 0) {
-    const isText = typeof v === "string";
+/** Lookup order within one type: numbers, text without case, booleans FALSE < TRUE. */
+function lookupCmp(a: unknown, b: unknown): number {
+  if (typeof a === "string" && typeof b === "string") { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; }
+  return Number(a) - Number(b);
+}
+
+/**
+ * 0-based position of `v` in `arr`, or -1. Mode 0: exact (text with wildcards, any case).
+ * 1: the last value <= v. -1: the last value >= v. Values of another type are passed over, as in Excel.
+ */
+function lookupPos(arr: unknown[], v: unknown, mode: number): number {
+  if (mode === 0) {
     for (let i = 0; i < arr.length; i++) {
       const c = arr[i];
-      if (isText ? (typeof c === "string" && wildcardMatch(c, v as string)) : c === v) return i + 1;
+      if (typeof v === "string" ? typeof c === "string" && wildcardMatch(c, v) : c === v) return i;
     }
-    return NA;
+    return -1;
   }
-  // Ascending (1): the largest value <= lookup. Descending (-1): the smallest value >= lookup.
   let best = -1;
   for (let i = 0; i < arr.length; i++) {
     const c = arr[i];
-    if (c == null || c === "") continue;
-    const d = cmp(c, v);
-    if (mt === 1 ? d <= 0 : d >= 0) best = i; else break;
+    if (c == null || c === "" || typeof c !== typeof v) continue;
+    const d = lookupCmp(c, v);
+    if (mode === 1 ? d <= 0 : d >= 0) best = i; else break;
   }
-  return best >= 0 ? best + 1 : NA;
+  return best;
+}
+
+/** MATCH(lookup, array, [type]) -> 1-based position, or #N/A. */
+function MATCH(lookup: unknown, array: unknown, type?: unknown): unknown {
+  const v = asScalar(lookup);
+  if (v instanceof FE) return v;
+  const mt = type === undefined ? 1 : Math.sign(asNumber(type, 1));
+  const i = lookupPos(flat(array), v, mt);
+  return i >= 0 ? i + 1 : NA;
+}
+
+/** VLOOKUP / HLOOKUP: find in the first column (row), return from column (row) `index`. */
+function tableLookup(vertical: boolean) {
+  return (lookup: unknown, table: unknown, index: unknown, approx?: unknown): unknown => {
+    const v = asScalar(lookup);
+    if (v instanceof FE) return v;
+    const m = asMatrix(table);
+    const n = Math.trunc(asNumber(index, NaN));
+    if (!Number.isFinite(n) || n < 1) return VALUE;
+    const width = vertical ? (m[0]?.length ?? 0) : m.length;
+    if (n > width) return REF;
+    const a = approx === undefined || approx === null ? true : asScalar(approx);
+    const keys = vertical ? m.map((r) => r[0]) : (m[0] ?? []);
+    const i = lookupPos(keys, v, a === false || a === 0 ? 0 : 1);
+    if (i < 0) return NA;
+    const out = vertical ? m[i]![n - 1] : m[n - 1]![i];
+    return out ?? null;
+  };
 }
 
 /** XMATCH(lookup, array, [matchMode], [searchMode]). matchMode 0 exact, -1 next smaller, 1 next larger. */
@@ -220,6 +295,63 @@ function SWITCH(expr: unknown, ...rest: unknown[]): unknown {
 const builtins = (new FormulaParser({}) as unknown as { functions: Record<string, (...a: unknown[]) => unknown> }).functions;
 const builtinDateValue = builtins.DATEVALUE;
 
+/** Date parts as Excel's functions see them: serial 0 is 1900-01-00, 60 is 1900-02-29. */
+function excelParts(serial: number): { y: number; mo: number; d: number } | null {
+  const n = Math.floor(serial);
+  if (n === 0) return { y: 1900, mo: 1, d: 0 };
+  if (n === 60) return { y: 1900, mo: 2, d: 29 };
+  return serialToParts(n);
+}
+
+/** A date argument as a serial (date text is parsed), or the error to return. */
+function toSerial(date: unknown): unknown {
+  const v = asScalar(date);
+  if (v instanceof FE) return v;
+  const serial = typeof v === "string" ? parseDateInput(v, regional().dayOrder)?.serial ?? (v.trim() === "" ? NaN : Number(v)) : v == null ? 0 : Number(v);
+  if (!Number.isFinite(serial)) return VALUE;
+  return serial < 0 ? NUM : serial;
+}
+
+function withParts(date: unknown, pick: (p: { y: number; mo: number; d: number }) => number): unknown {
+  const serial = toSerial(date);
+  if (typeof serial !== "number") return serial;
+  const p = excelParts(serial);
+  return p ? pick(p) : NUM;
+}
+
+/** ISO week: Monday starts the week and the week's Thursday decides its year. */
+function isoWeek(serial: number): unknown {
+  const n = Math.floor(serial);
+  const thursday = n - (((n + 5) % 7) + 1) + 4;
+  if (thursday < 1) return 52; // late December 1899 (and serial 0)
+  const parts = serialToParts(thursday);
+  if (!parts) return NUM;
+  return Math.floor((thursday - dateToSerial(parts.y, 1, 1)) / 7) + 1;
+}
+
+/** GCD/LCM over every number in every argument; negatives are #NUM!. */
+function gcdLcm(args: unknown[], lcm: boolean): unknown {
+  for (const a of args) { const s = asScalar(a); if (s instanceof FE) return s; }
+  const vs = args.flatMap((a) => { const s = asScalar(a); return typeof s === "string" && s !== "" ? [Number(s)] : nums(a); }).map(Math.trunc);
+  if (vs.some((v) => !Number.isFinite(v))) return VALUE;
+  if (vs.some((v) => v < 0)) return NUM;
+  const g = (a: number, b: number): number => (b ? g(b, a % b) : a);
+  if (lcm) return vs.reduce((a, b) => (a === 0 || b === 0 ? 0 : (a / g(a, b)) * b), 1);
+  return vs.reduce((a, b) => g(a, b), 0);
+}
+
+/** ROUNDUP/ROUNDDOWN on the 15-digit value Excel shows, away from or towards zero. */
+function roundAway(number: unknown, digits: unknown, step: (x: number) => number): unknown {
+  const v = asScalar(number), d = asScalar(digits);
+  if (v instanceof FE) return v;
+  if (d instanceof FE) return d;
+  const x = v == null || v === "" ? 0 : Number(v), n = d == null || d === "" ? 0 : Math.trunc(Number(d));
+  if (!Number.isFinite(x) || !Number.isFinite(n)) return VALUE;
+  const scaled = Number((Math.abs(x) * 10 ** n).toPrecision(15));
+  const r = step(scaled) / 10 ** n;
+  return x < 0 ? -r : r;
+}
+
 export function extraFunctions(): Record<string, (...args: unknown[]) => unknown> {
   // IF: the library never dereferences its condition, so `IF(A1,x,y)` always took the true
   // branch. See if-fn.ts.
@@ -256,17 +388,84 @@ export function extraFunctions(): Record<string, (...args: unknown[]) => unknown
         return VALUE;
       }
     },
+    // Excel trims to 15 significant digits first, so 4158000.0000000005 rounds up to 4158000.
+    ROUNDUP: (number: unknown, digits: unknown) => roundAway(number, digits, Math.ceil),
+    ROUNDDOWN: (number: unknown, digits: unknown) => roundAway(number, digits, Math.floor),
+    // Ten hex digits hold -2^39..2^39-1; beyond that Excel says #NUM!.
+    DEC2HEX: (n: unknown, places: unknown) => {
+      const x = asNumber(n, 0);
+      if (Number.isFinite(x) && (x < -549755813888 || x > 549755813887)) return NUM;
+      return (builtins.DEC2HEX as (...a: unknown[]) => unknown)(n, places);
+    },
+    // The count is truncated: REPT("*",9.99) is nine stars.
+    REPT: (s: unknown, times: unknown) => {
+      const v = asScalar(s), n = Math.trunc(asNumber(times, 0));
+      if (v instanceof FE) return v;
+      if (!Number.isFinite(n)) return VALUE;
+      const str = v == null ? "" : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : String(v);
+      if (n < 0 || str.length * n > 32767) return VALUE;
+      return str.repeat(n);
+    },
+    TRUNC: (number: unknown, digits: unknown) => roundAway(number, digits ?? 0, Math.floor),
+    // Excel trims spaces only, and collapses inner runs to one.
+    TRIM: (s: unknown) => {
+      const v = asScalar(s);
+      if (v instanceof FE) return v;
+      return (v == null ? "" : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : String(v)).replace(/^ +| +$/g, "").replace(/ {2,}/g, " ");
+    },
+    GCD: (...args: unknown[]) => gcdLcm(args, false),
+    LCM: (...args: unknown[]) => gcdLcm(args, true),
+    QUOTIENT: (a: unknown, b: unknown) => {
+      const x = asNumber(a, 0), y = asNumber(b, 0);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return VALUE;
+      return y === 0 ? DIV0 : Math.trunc(x / y);
+    },
+    FLOOR: (n: unknown, sig: unknown) => {
+      const x = asNumber(n, 0), s = sig === undefined ? 1 : asNumber(sig, 0);
+      if (!Number.isFinite(x) || !Number.isFinite(s)) return VALUE;
+      if (x === 0) return 0;
+      if (s === 0) return DIV0;
+      if (x > 0 && s < 0) return NUM;
+      const q = Number((x / s).toPrecision(15));
+      return (x < 0 && s > 0 ? Math.floor(q) : Math.trunc(q)) * s;
+    },
+    // Serial 0 is 1900-01-00 and 60 the fake 1900-02-29, as Excel shows them.
+    YEAR: (d: unknown) => withParts(d, (p) => p.y),
+    MONTH: (d: unknown) => withParts(d, (p) => p.mo),
+    DAY: (d: unknown) => withParts(d, (p) => p.d),
+    // Day overflow counts in Excel's calendar, so DATE(1900,1,61) is the fake leap day.
+    DATE: (y: unknown, m: unknown, d: unknown) => {
+      let yy = Math.trunc(asNumber(y, 0)), mm = Math.trunc(asNumber(m, 0));
+      const dd = Math.trunc(asNumber(d, 0));
+      if (![yy, mm, dd].every(Number.isFinite)) return VALUE;
+      if (yy < 1900) yy += 1900;
+      yy += Math.floor((mm - 1) / 12); mm = ((((mm - 1) % 12) + 12) % 12) + 1;
+      if (yy < 1900 || yy > 9999) return NUM;
+      const serial = dateToSerial(yy, mm, 1) + dd - 1;
+      return serial < 0 || serial > 2958465 ? NUM : serial;
+    },
+    // WEEKNUM types: 1/17 Sunday, 2/11 Monday, 12-16 Tuesday..Saturday, 21 ISO.
+    WEEKNUM: (date: unknown, type: unknown) => {
+      const s = toSerial(date);
+      if (typeof s !== "number") return s;
+      const serial = Math.floor(s);
+      const t = type === undefined || type === null ? 1 : Math.trunc(asNumber(type, 1));
+      if (t === 21) return isoWeek(serial);
+      const start = t === 1 || t === 17 ? 0 : t === 2 || t === 11 ? 1 : t >= 12 && t <= 16 ? t - 10 : -1;
+      if (start < 0) return NUM;
+      const y = excelParts(serial)?.y;
+      if (y == null) return NUM;
+      const jan1 = y === 1900 ? 1 : dateToSerial(y, 1, 1);
+      const dowJan1 = (((jan1 - 1) % 7) + 7) % 7; // 0 = Sunday, as serial 1 is in Excel
+      return Math.floor((serial - jan1 + ((dowJan1 - start + 7) % 7)) / 7) + 1;
+    },
+    SUMIF: sumIf(false) as (...a: unknown[]) => unknown,
+    AVERAGEIF: sumIf(true) as (...a: unknown[]) => unknown,
+    COUNTIF: (range: unknown, crit: unknown) => liftCriteria([range, crit], (p) => matchingIndices(p)?.length ?? VALUE),
     // ISO week: Monday starts the week, from the serial itself (the library counts Sunday as day 0).
     ISOWEEKNUM: (date: unknown) => {
-      const v = asScalar(date);
-      const serial = typeof v === "string" ? parseDateInput(v, regional().dayOrder)?.serial : typeof v === "number" ? v : v == null ? 0 : NaN;
-      if (serial == null || !Number.isFinite(serial) || serial < 0) return VALUE;
-      const n = Math.floor(serial);
-      const thursday = n - (((n + 5) % 7) + 1) + 4; // the week's Thursday decides its year
-      if (thursday < 1) return 52; // late December 1899 (and serial 0)
-      const parts = serialToParts(thursday);
-      if (!parts) return NUM;
-      return Math.floor((thursday - dateToSerial(parts.y, 1, 1)) / 7) + 1;
+      const serial = toSerial(date);
+      return typeof serial === "number" ? isoWeek(serial) : serial;
     },
     // DATEVALUE("1/1/30") is 1930 in Excel, which reads a two-digit year from 30 as 19xx.
     DATEVALUE: (text: unknown) => {
@@ -278,6 +477,8 @@ export function extraFunctions(): Record<string, (...args: unknown[]) => unknown
     },
     // lookup
     MATCH: (a, b, c) => MATCH(a, b, c),
+    VLOOKUP: tableLookup(true),
+    HLOOKUP: tableLookup(false),
     XMATCH: (a, b, c, d) => XMATCH(a, b, c, d),
     XLOOKUP: (a, b, c, d, e, f) => XLOOKUP(a, b, c, d, e, f),
     // CHOOSE is on the parser's needs-context list, so its args arrive shifted by one.

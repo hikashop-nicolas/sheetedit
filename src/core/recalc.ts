@@ -1,3 +1,4 @@
+import { broadcastOperators } from "./array-ops";
 import FormulaParser from "fast-formula-parser";
 import type { Cell, CellKind, Sheet, Workbook } from "./model";
 import { MAX_ROW, colToLetters, commaDecimalText, ensureCell, lettersToCol, formatNumber, getCell, numToStr, parseA1Ref, shiftFormula, typedValue } from "./model";
@@ -11,7 +12,7 @@ import { expandTableRefs, hasTableRef, tableBodyRef } from "./table-refs";
 import { deferredMayBeUncomputed, isSheetLoaded } from "./lazy-sheet";
 import { expandValueNames, findName, forgetValueNames } from "./names";
 import { SPAN_FUNCTIONS, expandSheetSpans, type SheetExtent } from "./sheet-span";
-import { cutWholeColumnArgs, hasAnchoredLine, unanchorLines } from "./whole-lines";
+import { cutWholeColumnArgs, hasAnchoredLine, spelledWholeColumns, unanchorLines } from "./whole-lines";
 
 /** "=A1:A9" in a pre-dynamic-array formula: the cell of that range on the formula's own row
     (or column), or #VALUE! when it has none, which is Excel's implicit intersection. */
@@ -32,6 +33,36 @@ const FormulaErr = (FormulaParser as unknown as { FormulaError: new (code: strin
 function argValue(c: Cell | undefined): unknown {
   if (c?.kind === "e" && /^#[A-Z0-9/!?.]+$/.test(c.value)) return new FormulaErr(c.value);
   return typedValue(c);
+}
+
+/**
+ * A name spelled like column letters (A, B, ATT) parses as a column, so put its target in
+ * its place. Strings, quoted sheets, functions, A:A spans and qualified refs are left alone.
+ */
+function inlineColumnNames(f: string, names: Map<string, string> | undefined): string {
+  if (!names?.size) return f;
+  let cols: Map<string, string> | undefined;
+  for (const [n, ref] of names) {
+    if (/^[A-Za-z]{1,3}$/.test(n) && !ref.startsWith("#")) (cols ??= new Map()).set(n.toUpperCase(), ref);
+  }
+  if (!cols) return f;
+  let out = "";
+  for (let i = 0; i < f.length; ) {
+    const ch = f[i]!;
+    if (ch === '"' || ch === "'") { // copy a string or a quoted sheet name whole
+      let j = i + 1;
+      while (j < f.length && !(f[j] === ch && f[j + 1] !== ch)) j += f[j] === ch ? 2 : 1;
+      out += f.slice(i, j + 1); i = j + 1; continue;
+    }
+    const m = /^[A-Za-z_\\][A-Za-z0-9_.\\]*/.exec(f.slice(i, i + 256));
+    if (!m) { out += ch; i++; continue; }
+    const word = m[0], prev = f[i - 1] ?? "", next = f[i + word.length] ?? "";
+    const ref = cols.get(word.toUpperCase());
+    const free = !/[A-Za-z0-9_.$!:\]]/.test(prev) && !/[(:!$\d]/.test(next);
+    out += ref && free ? ref : word;
+    i += word.length;
+  }
+  return out;
 }
 
 const SUBTOTAL_RE = /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i;
@@ -445,9 +476,9 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     let f = formula;
     if (hasTableRef(f)) f = expandTableRefs(f, wb, row);
     if (hasLet(f)) f = expandLet(f);
-    f = expandSheetSpans(expandValueNames(f, wb.definedNames), sheetNames, extentOf);
+    f = expandSheetSpans(expandValueNames(inlineColumnNames(f, wb.definedNames), wb.definedNames), sheetNames, extentOf);
     if (hasAnchoredLine(f)) f = unanchorLines(f);
-    return cutWholeColumnArgs(f, usedRows());
+    return cutWholeColumnArgs(spelledWholeColumns(f), usedRows());
   };
 
   const depParser = new FP.DepParser({ onVariable: (name: string, sheet?: string) => nameToRef(name, sheet) });
@@ -575,6 +606,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...financialFunctions(), ...referenceFunctions() },
   });
   allowRawRefs(parser);
+  broadcastOperators(parser);
   fixIndexSheet(parser);
   fixBlankCompare(parser);
   fixBlankResults(parser);
@@ -687,11 +719,14 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       const rng = parseNameRef(node.cell.arrayRef, node.sheet.name);
       if (rng && "from" in rng) {
         const grid = res as unknown[][];
+        const gRows = grid.length, gCols = grid[0]?.length ?? 0;
         for (let i = 0; i <= rng.to.row - rng.from.row; i++)
           for (let j = 0; j <= rng.to.col - rng.from.col; j++) {
             if (i === 0 && j === 0) continue; // top-left already applied
             const target = ensureCell(node.sheet, rng.from.row + i, rng.from.col + j);
-            applyResult(target, grid[i]?.[j] ?? null);
+            // A one-row or one-column result repeats; past the result is #N/A; an empty element is 0.
+            const gi = gRows === 1 ? 0 : i, gj = gCols === 1 ? 0 : j;
+            applyResult(target, gi < gRows && gj < (grid[gi]?.length ?? 0) ? (grid[gi]![gj] ?? 0) : new FormulaErr("#N/A"));
             target.spill = true;
           }
       }
@@ -764,6 +799,7 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
     functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...financialFunctions(), ...referenceFunctions() },
   });
   allowRawRefs(parser);
+  broadcastOperators(parser);
   fixIndexSheet(parser);
   fixBlankCompare(parser);
   fixBlankResults(parser);
@@ -772,9 +808,9 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
       let f = shiftFormula(formula.replace(/^=/, ""), r - r0, c - c0);
       if (hasTableRef(f)) f = expandTableRefs(f, wb, r);
       if (hasLet(f)) f = expandLet(f);
-      f = expandSheetSpans(expandValueNames(f, wb.definedNames), wb.sheets.map((s) => s.name), extentOf);
+      f = expandSheetSpans(expandValueNames(inlineColumnNames(f, wb.definedNames), wb.definedNames), wb.sheets.map((s) => s.name), extentOf);
       if (hasAnchoredLine(f)) f = unanchorLines(f);
-      f = cutWholeColumnArgs(f, usedRows());
+      f = cutWholeColumnArgs(spelledWholeColumns(f), usedRows());
       try {
         cutWhole = wholeColumnsCuttable(f);
         return parser.parse(f, { row: r, col: c, sheet: sheetName }, false);

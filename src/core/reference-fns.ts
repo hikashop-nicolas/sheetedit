@@ -11,6 +11,7 @@ import { parseA1Ref } from "./model";
 // that list on the parser instance (see recalc.ts).
 
 const REF = (FormulaParser as unknown as { FormulaError: { REF: unknown } }).FormulaError.REF;
+const VALUE = (FormulaParser as unknown as { FormulaError: { VALUE: unknown } }).FormulaError.VALUE;
 
 interface Ctx { utils: { extractRefValue(arg: unknown): { val: unknown; isArray: boolean } } }
 type CellRef = { row: number; col: number; sheet?: string };
@@ -88,11 +89,28 @@ function INDIRECT(ctx: Ctx, textArg: unknown, a1Arg: unknown): unknown {
   return ref ? { ref } : REF;
 }
 
+/** ROW/COLUMN: the formula's own row/column, a reference's first, or every one of a range's. */
+function lineNumbers(ctx: Ctx, arg: unknown, rows: boolean): unknown {
+  const pos = (ctx as unknown as { position?: { row?: number; col?: number } }).position;
+  if (arg == null) return (rows ? pos?.row : pos?.col) ?? VALUE;
+  const ref = (arg as { ref?: { row?: number; col?: number; from?: { row: number; col: number }; to?: { row: number; col: number } } }).ref;
+  if (!ref || typeof arg !== "object" || Array.isArray(arg)) return VALUE;
+  if (!ref.from || !ref.to) return rows ? ref.row : ref.col;
+  const a = rows ? ref.from.row : ref.from.col, b = rows ? ref.to.row : ref.to.col;
+  if (a === b) return a;
+  const out: number[][] = [];
+  for (let n = a; n <= b; n++) out.push([n]);
+  return rows ? out : [out.map((x) => x[0]!)];
+}
+
 /** The reference-returning function map (registered like any other custom function). */
 export function referenceFunctions(): Record<string, (...args: unknown[]) => unknown> {
   return {
     OFFSET: (ctx, r, rows, cols, h, w) => OFFSET(ctx as Ctx, r, rows, cols, h, w),
     INDIRECT: (ctx, t, a1) => INDIRECT(ctx as Ctx, t, a1),
+    // ROW(A1:A3) is {1;2;3} and COLUMN(A1:C1) {1,2,3}, as Excel gives them to SMALL(IF(...)).
+    ROW: (ctx, r) => lineNumbers(ctx as Ctx, r, true),
+    COLUMN: (ctx, r) => lineNumbers(ctx as Ctx, r, false),
   };
 }
 

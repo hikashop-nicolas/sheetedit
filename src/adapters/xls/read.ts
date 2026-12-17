@@ -462,6 +462,18 @@ function readSupbook(c: Cursor, r: BiffRecord): XlsSupbook {
   return { kind: path === "\u0000" || !path ? "ole" : "external", path, sheets, names: [] };
 }
 
+/** A name a newer grid reads as a cell (ATT2, XFD1) or an R1C1 reference (R, C, R2C3). */
+function isCellLikeName(name: string): boolean {
+  const m = /^([A-Za-z]{1,3})(\d+)$/.exec(name);
+  if (m) {
+    let col = 0;
+    for (const ch of m[1]!.toUpperCase()) col = col * 26 + ch.charCodeAt(0) - 64;
+    const row = Number(m[2]);
+    if (col <= 16384 && row >= 1 && row <= 1048576) return true;
+  }
+  return /^(R\d*C\d*|R\d+|C\d+|R|C)$/i.test(name);
+}
+
 function readName(c: Cursor, biff: number): XlsName {
   const grbit = c.u16();
   c.u8(); // keyboard shortcut
@@ -487,6 +499,8 @@ function readName(c: Cursor, biff: number): XlsName {
   }
   const rgce = c.bytes(Math.min(cce, c.left)).slice();
   const rgcb = c.left > 0 ? c.bytes(c.left).slice() : undefined;
+  // ATT2 was a name in 256-column Excel but is a cell now: Excel renames it _ATT2 on open.
+  if (!builtin && isCellLikeName(name)) name = "_" + name;
   return { name, itab, hidden: (grbit & 1) !== 0, func: (grbit & 2) !== 0, builtin: code, rgce, rgcb };
 }
 

@@ -27,8 +27,21 @@ const CUT_ARG_FUNCTIONS = new Set([
 
 const COLUMN_RE = /(?<![\p{L}\p{N}_.$'!])((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![\p{L}\p{N}_.(!:])/uy;
 
+/**
+ * A1:A1048576 is a whole column spelled out (LibreOffice writes them so): read it as A:A, outside
+ * string literals, so it is cut at the used rows like one.
+ */
+export function spelledWholeColumns(f: string): string {
+  if (!f.includes("1048576")) return f;
+  return f.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(
+    /(?<![\p{L}\p{N}_.$])(\$?[A-Za-z]{1,3})\$?1:(\$?[A-Za-z]{1,3})\$?1048576(?![\p{N}])/gu, "$1:$2"))).join("");
+}
+
+// A2:D1048576: a column from some row down to the sheet's last row, cut the same way.
+const TALL_RE = /(?<![\p{L}\p{N}_.$'!])((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?([A-Za-z]{1,3})\$?(\d+):\$?([A-Za-z]{1,3})\$?1048576(?![\p{L}\p{N}_.(!:])/uy;
+
 /** Whether a formula may hold a whole column at all (cheap pre-check). */
-export const mayHaveWholeColumn = (f: string): boolean => /[A-Za-z]\s*:\s*\$?[A-Za-z]/.test(f);
+export const mayHaveWholeColumn = (f: string): boolean => /[A-Za-z]\s*:\s*\$?[A-Za-z]/.test(f) || f.includes("1048576");
 
 /**
  * Whole columns that are a direct argument of a function in CUT_ARG_FUNCTIONS, rewritten to stop
@@ -59,7 +72,11 @@ export function cutWholeColumnArgs(f: string, rows: number): string {
       continue;
     }
     COLUMN_RE.lastIndex = i;
-    const m = ch === "'" || /[\p{L}_$]/u.test(ch) ? COLUMN_RE.exec(f) : null;
+    TALL_RE.lastIndex = i;
+    const lead = ch === "'" || /[\p{L}_$]/u.test(ch);
+    const col = lead ? COLUMN_RE.exec(f) : null;
+    const tall = lead && !col ? TALL_RE.exec(f) : null;
+    const m = col ?? tall;
     if (!m) {
       if (ch === "'") {
         // A quoted sheet name: skip it so its text is not read as parentheses.
@@ -73,7 +90,9 @@ export function cutWholeColumnArgs(f: string, rows: number): string {
     const before = f.slice(0, i).trimEnd().slice(-1);
     const after = f.slice(end).trimStart().charAt(0);
     if (fn && CUT_ARG_FUNCTIONS.has(fn) && (before === "(" || before === ",") && (after === ")" || after === ",")) {
-      out += f.slice(at, i) + `${m[1] ?? ""}${m[2]}1:${m[3]}${Math.max(1, rows)}`;
+      out += f.slice(at, i) + (tall
+        ? `${m[1] ?? ""}${m[2]}${m[3]}:${m[4]}${Math.max(Number(m[3]), rows)}`
+        : `${m[1] ?? ""}${m[2]}1:${m[3]}${Math.max(1, rows)}`);
       at = end;
     }
     i = end;

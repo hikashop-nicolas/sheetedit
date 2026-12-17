@@ -58,7 +58,26 @@ export function makeIf(): (ctx: unknown, ...args: unknown[]) => unknown {
         return arg;
       }
     };
-    const cond = conditionOf(deref(condArg));
+    const raw = deref(condArg);
+    // An array condition picks element by element, IF(A1:A3="x",B1:B3) being the classic case;
+    // a branch that is an array pairs with it, a single row or column stretching.
+    if (Array.isArray(raw)) {
+      const at = (v: unknown, i: number, j: number): unknown => {
+        if (!Array.isArray(v)) return v;
+        const g = v as unknown[][], r = g.length === 1 ? 0 : i, row = g[r];
+        if (!row) return { _error: "#N/A" };
+        const c = row.length === 1 ? 0 : j;
+        return c < row.length ? row[c] ?? 0 : { _error: "#N/A" };
+      };
+      const thenV = thenArg === undefined ? true : deref(thenArg), elseV = elseArg === undefined ? false : deref(elseArg);
+      return (raw as unknown[][]).map((row, i) => row.map((c, j) => {
+        const k = conditionOf(c ?? null);
+        if (typeof k !== "boolean") return k;
+        const v = at(k ? thenV : elseV, i, j);
+        return v === null || v === undefined ? 0 : v;
+      }));
+    }
+    const cond = conditionOf(raw);
     if (typeof cond !== "boolean") return cond; // an error condition is the result
     const branch = cond ? thenArg : elseArg;
     // A missing branch is FALSE in Excel, not blank: `IF(FALSE, 1)` is FALSE.
