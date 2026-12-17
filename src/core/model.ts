@@ -414,7 +414,9 @@ export interface Sheet {
       (visibility, default-cell-style-name, ...) survive a rebuild. */
   odsRowEls?: Map<number, Element>;
   /** ods: repeated content rows beyond REPEAT_CAP, preserved verbatim as runs. */
-  odsRowRuns?: { from: number; to: number; el: Element }[];
+  odsRowRuns?: { from: number; to: number; el: Element; styleOnly?: boolean }[];
+  /** ods: a long styled-but-empty run closing a row, kept as its element instead of as cells. */
+  odsRowTails?: Map<number, { startCol: number; el: Element }>;
   /** ods: original covered-table-cell elements that carry content or attributes, by "r:c". */
   odsCoveredEls?: Map<string, Element>;
   /** ods: expanded row range of the original table:table-header-rows group. */

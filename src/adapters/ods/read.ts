@@ -1,5 +1,5 @@
 import type { Cell, CellKind, CellStyle, CondFormat, Phonetic, Sheet, TextRun, Workbook } from "../../core/model";
-import { formatNumber, getCell, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt } from "../../core/model";
+import { colToLetters, formatNumber, getCell, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt } from "../../core/model";
 import { pivotColumnItems, type PivotFunc } from "../../core/pivot";
 import { durationToSerial, isoToSerial } from "../../core/dates";
 import { isInvariantText } from "../../core/regional";
@@ -244,6 +244,8 @@ function odfAddrToA1(addr: string): string {
 }
 
 export function readOds(files: Record<string, Uint8Array>): Workbook {
+  const manifest = files["META-INF/manifest.xml"];
+  if (manifest && /encryption-data/.test(new TextDecoder().decode(manifest))) throw new Error("password-protected .ods (ODF encryption) is not supported");
   const contentFile = files["content.xml"];
   if (!contentFile) throw new Error("not an .ods: content.xml missing");
   const contentDoc = parseXml(contentFile);
@@ -767,7 +769,8 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
   const hiddenRows = new Set<number>();
   const rowStyles = new Map<number, string>();
   const rowEls = new Map<number, Element>();
-  const rowRuns: { from: number; to: number; el: Element }[] = [];
+  const rowRuns: { from: number; to: number; el: Element; styleOnly?: boolean }[] = [];
+  const rowTails = new Map<number, { startCol: number; el: Element }>();
   const coveredEls = new Map<string, Element>();
   const merges: { r1: number; c1: number; r2: number; c2: number }[] = [];
   let headerFrom = 0;
@@ -778,7 +781,12 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
     const rh = styles.rowH.get(rowStyle ?? "");
     const parsedCells = parseOdsRow(rowEl, styles);
     const rowHasContent = parsedCells.some((c) => c.has);
-    const copies = rowHasContent ? Math.min(rrep, REPEAT_CAP) : 0;
+    const tail = parsedCells.find((c) => c.tailEl);
+    // Formatting-only rows repeated many times stay one element too, like long content runs.
+    const styleRun = rrep > STYLE_RUN_MAX && parsedCells.every((c) => !c.has || c.styleOnly) && (rowHasContent || !!tail);
+    const copies = rowHasContent && !styleRun ? Math.min(rrep, REPEAT_CAP) : 0;
+    if (styleRun) rowRuns.push({ from: rowNum + 1, to: rowNum + rrep, el: rowEl, styleOnly: true });
+    else if (tail) for (let k = 0; k < Math.min(rrep, REPEAT_CAP); k++) rowTails.set(rowNum + 1 + k, { startCol: tail.startCol, el: tail.tailEl! });
     if (header) {
       if (!headerFrom) headerFrom = rowNum + 1;
       headerTo = Math.max(headerTo, rowNum + rrep);
@@ -809,8 +817,10 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
         if ((pc.colSpan ?? 1) > 1 || (pc.rowSpan ?? 1) > 1) {
           merges.push({ r1: r, c1: c.col, r2: r + (pc.rowSpan ?? 1) - 1, c2: c.col + (pc.colSpan ?? 1) - 1 });
         }
+        const m = pc.matrix;
+        const arrayRef = m ? `${colToLetters(c.col)}${r}:${colToLetters(c.col + m.cols - 1)}${r + m.rows - 1}` : undefined;
         for (let j = 0; j < pc.span; j++) {
-          sheet.cells.set(key(r, c.col + j), { ...c, row: r, col: c.col + j });
+          sheet.cells.set(key(r, c.col + j), arrayRef && j === 0 ? { ...c, row: r, col: c.col, arrayRef } : { ...c, row: r, col: c.col + j });
           noteExtent(sheet, r, c.col + j);
         }
       }
@@ -824,6 +834,7 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
   if (rowStyles.size) sheet.odsRowStyles = rowStyles;
   if (rowEls.size) sheet.odsRowEls = rowEls;
   if (rowRuns.length) sheet.odsRowRuns = rowRuns;
+  if (rowTails.size) sheet.odsRowTails = rowTails;
   if (coveredEls.size) sheet.odsCoveredEls = coveredEls;
   if (headerGroupEl && headerFrom) sheet.odsHeaderRows = { el: headerGroupEl, from: headerFrom, to: headerTo };
   if (merges.length) sheet.merges = merges;
@@ -838,7 +849,16 @@ export interface ParsedOdsCell {
   cell?: Cell;
   /** A covered-table-cell that carries content or attributes, preserved on save. */
   coveredEl?: Element;
+  /** Styled but empty: formatting only, no value, formula, link, note or validation. */
+  styleOnly?: boolean;
+  /** A long styleOnly run ending the row, kept whole rather than expanded into cells. */
+  tailEl?: Element;
+  /** A matrix (array) formula's size, from table:number-matrix-*-spanned. */
+  matrix?: { cols: number; rows: number };
 }
+
+/** Styled empty runs longer than this stay one element (LibreOffice pads rows to column 16384). */
+const STYLE_RUN_MAX = 64;
 
 // Per-run rich text: the first <text:p>'s text nodes + <text:span> runs, each span's style resolved
 // to bold/italic/underline/strike/colour/size/font. Returned only when there is real per-run
@@ -877,7 +897,7 @@ function odsCellRuns(cellEl: Element, styles: OdsStyles): TextRun[] | undefined 
       if (cs.color) run.color = cs.color;
       if (run.text) { runs.push(run); if (run.link) styled++; }
     } else if (el.localName === "s") {
-      runs.push({ text: " ".repeat(Math.max(1, Number(el.getAttribute("text:c") || "1"))) });
+      runs.push({ text: " ".repeat(Math.min(32767, Math.max(1, Number(el.getAttribute("text:c")) || 1))) });
     }
   }
   // Runs are worth keeping when the cell is made of several pieces and at least one of them is
@@ -971,6 +991,11 @@ export function parseOdsRow(rowEl: Element, styles: OdsStyles): ParsedOdsCell[] 
     const richRuns = kind === "s" && !phonetic ? odsCellRuns(cellEl, styles) : undefined;
     const odsValidationName = cellEl.getAttribute("table:content-validation-name") ?? undefined;
     const has = value !== "" || formulaRaw != null || style != null || link != null || comments != null || odsValidationName != null;
+    const styleOnly = has && value === "" && formulaRaw == null && link == null && comments == null && odsValidationName == null && cellEl.children.length === 0;
+    if (styleOnly && crep > STYLE_RUN_MAX && !cellEl.nextElementSibling && colSpan === 1 && rowSpan === 1) {
+      out.push({ has: false, span: crep, startCol, styleOnly, tailEl: cellEl });
+      continue;
+    }
     if (!has) {
       out.push({ has: false, span: crep, startCol });
       continue;
@@ -1001,7 +1026,12 @@ export function parseOdsRow(rowEl: Element, styles: OdsStyles): ParsedOdsCell[] 
       richRuns,
       odsValidationName,
     };
-    out.push({ has: true, span: Math.min(crep, REPEAT_CAP), startCol, colSpan, rowSpan, cell });
+    const mCols = Number(cellEl.getAttribute("table:number-matrix-columns-spanned") || "0");
+    const mRows = Number(cellEl.getAttribute("table:number-matrix-rows-spanned") || "0");
+    const matrix = formulaRaw && (mCols > 0 || mRows > 0) ? { cols: Math.max(1, mCols), rows: Math.max(1, mRows) } : undefined;
+    // LibreOffice never spills: a formula outside a matrix reads a range on its own row/column.
+    if (formulaRaw && !matrix) cell.implicit = true;
+    out.push({ has: true, span: Math.min(crep, REPEAT_CAP), startCol, colSpan, rowSpan, cell, styleOnly, matrix });
   }
   return out;
 }

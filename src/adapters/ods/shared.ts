@@ -215,7 +215,7 @@ export function odsCellRich(cell: Element): { text: string; phonetic?: Phonetic[
           break;
         }
         case "s":
-          out.text += " ".repeat(Math.max(1, Number(el.getAttribute("text:c") || "1")));
+          out.text += " ".repeat(Math.min(32767, Math.max(1, Number(el.getAttribute("text:c")) || 1)));
           break;
         case "tab":
           out.text += "\t";

@@ -1,5 +1,5 @@
 import type { Cell, Phonetic, Sheet, Workbook } from "../../core/model";
-import { ensureCell, getCell, key, parseXmlOpt, serializeXml } from "../../core/model";
+import { ensureCell, getCell, key, lettersToCol, parseXmlOpt, serializeXml } from "../../core/model";
 import { isDateFmt, isTimeOnlyFmt, serialToDuration, serialToIso } from "../../core/dates";
 import { ODS, a1LinkToOdf, a1ToOdf } from "./shared";
 import { CALCEXT_DATE_PERIODS } from "./read";
@@ -13,6 +13,19 @@ import { writeOdsDefinedNames } from "./names-write";
 // ---------------------------------------------------------------------------
 
 /** Any pending write for a cell (value edit, recalc, or authored link/note/validation). */
+/** A row element's closing styled-empty run and the column it starts at, if it has one. */
+function styledTail(rowEl: Element): { startCol: number; el: Element } | undefined {
+  let col = 1;
+  let last: Element | null = null;
+  for (let c = rowEl.firstElementChild; c; c = c.nextElementSibling) {
+    if (c.localName !== "table-cell" && c.localName !== "covered-table-cell") continue;
+    const rep = Math.max(1, Number(c.getAttribute("table:number-columns-repeated") || "1"));
+    if (!c.nextElementSibling) last = c; else col += rep;
+  }
+  if (!last || last.localName !== "table-cell" || last.children.length || last.hasAttribute("office:value-type") || last.hasAttribute("table:formula")) return undefined;
+  return Number(last.getAttribute("table:number-columns-repeated") || "1") > 64 ? { startCol: col, el: last } : undefined;
+}
+
 export function odsCellDirty(cell: Cell): boolean {
   return !!(cell.edited || cell.recomputed || cell.linkDirty || cell.commentsDirty || cell.dvDirty);
 }
@@ -145,6 +158,15 @@ function patchOdsCell(doc: Document, cell: Cell): Element {
     if (cell.edited) {
       if (cell.formula != null) c.setAttributeNS(ODS.table, "table:formula", a1ToOdf(cell.formula));
       else c.removeAttributeNS(ODS.table, "formula");
+      const m = cell.formula != null && cell.arrayRef ? /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(cell.arrayRef) : null;
+      if (m) {
+        const w = lettersToCol(m[3]!) - lettersToCol(m[1]!) + 1, h = Number(m[4]) - Number(m[2]) + 1;
+        c.setAttributeNS(ODS.table, "table:number-matrix-columns-spanned", String(w));
+        c.setAttributeNS(ODS.table, "table:number-matrix-rows-spanned", String(h));
+      } else {
+        c.removeAttributeNS(ODS.table, "number-matrix-columns-spanned");
+        c.removeAttributeNS(ODS.table, "number-matrix-rows-spanned");
+      }
     }
     // Rebuilding the text loses whatever it was made of: part-of-cell links, several links, spans.
     // A recalc that lands on the same text, or a re-entry of the value already there, has no
@@ -829,8 +851,16 @@ export function writeOds(wb: Workbook): void {
     // Repeated content runs beyond the expansion cap, re-emitted verbatim.
     const runAt = new Map<number, { to: number; el: Element }>();
     let lastRow = maxRow;
+    // Rows typed into a formatting-only run are built like any row, on the run's row as a template.
+    const templAt = new Map<number, Element>();
     for (const rr of sheet.odsRowRuns ?? []) {
-      runAt.set(rr.from, { to: rr.to, el: rr.el });
+      let from = rr.from;
+      if (rr.styleOnly && maxRow >= from) {
+        const upTo = Math.min(rr.to, maxRow);
+        for (let r = from; r <= upTo; r++) templAt.set(r, rr.el);
+        from = upTo + 1;
+      }
+      if (from <= rr.to) runAt.set(from, { to: rr.to, el: rr.el });
       lastRow = Math.max(lastRow, rr.to);
     }
     // Original header-rows group: its rows are re-wrapped in a fresh group element.
@@ -869,7 +899,8 @@ export function writeOds(wb: Workbook): void {
         continue;
       }
       if (r > maxRow) continue; // gaps past the content extent existed only as empty runs
-      const orig = sheet.odsRowEls?.get(r);
+      const templ = templAt.get(r);
+      const orig = sheet.odsRowEls?.get(r) ?? templ;
       const rowEl = orig ? (orig.cloneNode(false) as Element) : doc.createElementNS(ODS.table, "table:table-row");
       rowEl.removeAttribute("table:number-rows-repeated");
       const rowStyle = sheet.odsRowStyles?.get(r);
@@ -903,11 +934,15 @@ export function writeOds(wb: Workbook): void {
         }
         rowEl.appendChild(el);
       }
-      if (lastContent < maxCol) {
+      const tail = sheet.odsRowTails?.get(r) ?? (templ ? styledTail(templ) : undefined);
+      const fillTo = tail && lastContent < tail.startCol ? tail.startCol - 1 : maxCol;
+      if (lastContent < fillTo) {
         const filler = doc.createElementNS(ODS.table, "table:table-cell");
-        filler.setAttributeNS(ODS.table, "table:number-columns-repeated", String(maxCol - lastContent));
+        filler.setAttributeNS(ODS.table, "table:number-columns-repeated", String(fillTo - lastContent));
         rowEl.appendChild(filler);
       }
+      // The row's long styled tail goes back as it was read.
+      if (tail && lastContent < tail.startCol) rowEl.appendChild(tail.el.cloneNode(true));
       appendRow(rowEl, r);
     }
     // A group whose every row is hidden is a COLLAPSED group; that is what LibreOffice reads off
