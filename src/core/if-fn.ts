@@ -1,3 +1,4 @@
+import FormulaParser from "fast-formula-parser";
 // ---------------------------------------------------------------------------
 // IF
 // ---------------------------------------------------------------------------
@@ -17,7 +18,8 @@ export interface IfCtx {
 /** A parser error object, which must propagate rather than be coerced. */
 const isError = (v: unknown): boolean => typeof v === "object" && v !== null && "_error" in (v as Record<string, unknown>);
 
-const VALUE_ERROR = { _error: "#VALUE!" };
+const FE = (FormulaParser as unknown as { FormulaError: { VALUE: { _error: string }; NA: { _error: string } } }).FormulaError;
+const VALUE_ERROR = FE.VALUE;
 
 /**
  * Excel's truthiness for an IF condition:
@@ -65,9 +67,9 @@ export function makeIf(): (ctx: unknown, ...args: unknown[]) => unknown {
       const at = (v: unknown, i: number, j: number): unknown => {
         if (!Array.isArray(v)) return v;
         const g = v as unknown[][], r = g.length === 1 ? 0 : i, row = g[r];
-        if (!row) return { _error: "#N/A" };
+        if (!row) return FE.NA;
         const c = row.length === 1 ? 0 : j;
-        return c < row.length ? row[c] ?? 0 : { _error: "#N/A" };
+        return c < row.length ? row[c] ?? 0 : FE.NA;
       };
       const thenV = thenArg === undefined ? true : deref(thenArg), elseV = elseArg === undefined ? false : deref(elseArg);
       return (raw as unknown[][]).map((row, i) => row.map((c, j) => {

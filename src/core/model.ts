@@ -842,8 +842,8 @@ export function noteExtent(sheet: Sheet, row: number, col: number): void {
 /** Typed value of a cell for the formula engine: number, boolean, string or null. */
 export function typedValue(cell: Cell | undefined): number | boolean | string | null {
   if (!cell) return null;
-  // A formula that returned "" holds text, not a blank: =A1 on it is "" rather than 0.
-  if (cell.value === "") return cell.formula != null && cell.kind === "s" ? "" : null;
+  // Empty text (a formula's "" or a stored empty string) is text, not a blank: =A1 on it is "", not 0.
+  if (cell.value === "") return cell.kind === "s" ? "" : null;
   switch (cell.kind) {
     case "n": {
       const n = Number(cell.value);
@@ -908,12 +908,15 @@ export function numToStr(n: number): string {
   return String(parseFloat(n.toPrecision(15)));
 }
 
+/** A number as Excel shows it: 15 significant digits, the rest zeros (2^53+1 shows ...990). */
+export const excelDigits = (n: number): number => (n === 0 || !Number.isFinite(n) ? n : Number(n.toPrecision(15)));
+
 /** Apply a number format (code or built-in id) to a numeric value via SSF. */
 export function formatNumber(fmt: string | number, value: string): string | undefined {
   const n = Number(value);
   if (!Number.isFinite(n)) return undefined;
   try {
-    return FormulaParser.SSF.format(fmt, n);
+    return FormulaParser.SSF.format(fmt, excelDigits(n));
   } catch {
     return undefined;
   }
@@ -952,15 +955,19 @@ export const MAX_COL = 16384; // XFD
 export const MAX_ROW = 1048576;
 export const REF_TOKEN = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\dA-Za-z_(])/g;
 
-export function shiftRefsInChunk(chunk: string, dr: number, dc: number): string {
+/** With `wrap`, a ref shifted past an edge comes round the other side, as relative names do in Excel.
+    "signed" reads a wrapped ref as a negative offset instead, so one pushed past an edge is #REF!. */
+export function shiftRefsInChunk(chunk: string, dr: number, dc: number, wrap: boolean | "signed" = false): string {
   return chunk.replace(REF_TOKEN, (m, cAbs: string, letters: string, rAbs: string, digits: string, off: number) => {
     const prev = off > 0 ? chunk[off - 1]! : "";
     if (/[A-Za-z0-9_$.[\]]/.test(prev)) return m; // inside a longer name (LOG10, tax2026, Table1[...])
     const col0 = lettersToCol(letters.toUpperCase());
     const row0 = Number(digits);
     if (col0 > MAX_COL || row0 > MAX_ROW) return m; // not a real cell ref (defined name)
-    const col = cAbs ? col0 : col0 + dc;
-    const row = rAbs ? row0 : row0 + dr;
+    const around = (v: number, max: number): number => (wrap === true ? ((((v - 1) % max) + max) % max) + 1 : v);
+    const signed = (v: number, max: number): number => (wrap === "signed" && v > max / 2 ? v - max : v);
+    const col = cAbs ? col0 : around(signed(col0, MAX_COL) + dc, MAX_COL);
+    const row = rAbs ? row0 : around(signed(row0, MAX_ROW) + dr, MAX_ROW);
     if (col < 1 || row < 1 || col > MAX_COL || row > MAX_ROW) return "#REF!";
     return cAbs + colToLetters(col) + rAbs + String(row);
   });
@@ -971,7 +978,7 @@ export function shiftRefsInChunk(chunk: string, dr: number, dc: number): string 
  * shared-formula child applies to its master's formula. Skips string literals
  * and quoted sheet names; absolute parts ($) stay put.
  */
-export function shiftFormula(formula: string, dr: number, dc: number): string {
+export function shiftFormula(formula: string, dr: number, dc: number, wrap: boolean | "signed" = false): string {
   if (!dr && !dc) return formula;
   let out = "";
   let i = 0;
@@ -997,7 +1004,7 @@ export function shiftFormula(formula: string, dr: number, dc: number): string {
       const p = formula.indexOf(q, i);
       if (p !== -1 && p < next) next = p;
     }
-    out += shiftRefsInChunk(formula.slice(i, next), dr, dc);
+    out += shiftRefsInChunk(formula.slice(i, next), dr, dc, wrap);
     i = next;
   }
   return out;

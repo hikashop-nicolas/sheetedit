@@ -8,11 +8,12 @@ import { cutWholeColumnArgs, spelledWholeColumns, unanchorLines } from "./whole-
 
 describe("whole columns and rows", () => {
   it("are recognised when spelled out to row 1048576", () => {
-    expect(spelledWholeColumns("SUM(A$1:A$1048576)+SUM($B1:$C1048576)")).toBe("SUM(A:A)+SUM($B:$C)");
+    expect(spelledWholeColumns("SUM(A$1:A$1048576)+SUM($B1:$C1048576)")).toBe("SUM(A:A)+SUM(B:C)"); // anchors dropped: the engine misreads $B:$C
     expect(spelledWholeColumns('A1:A1048576&"A1:A1048576"')).toBe('A:A&"A1:A1048576"');
     expect(spelledWholeColumns("SUM(A2:A1048576)")).toBe("SUM(A2:A1048576)");
     expect(cutWholeColumnArgs("VLOOKUP(A7,FX!$A$2:$D$1048576,2,1)", 40)).toBe("VLOOKUP(A7,FX!A2:D40,2,1)");
     expect(cutWholeColumnArgs("INDEX(A2:A1048576,3)", 40)).toBe("INDEX(A2:A1048576,3)");
+    expect(cutWholeColumnArgs("VLOOKUP(M3,(Param!Q:S),2,0)&\"(A:A)\"", 40)).toBe("VLOOKUP(M3,Param!Q1:S40,2,0)&\"(A:A)\"");
   });
 
   it("lose their anchors before parsing", () => {

@@ -45,8 +45,8 @@ describe("IF condition coercion", () => {
     expect(conditionOf("TRUE")).toBe(true);
     expect(conditionOf("false")).toBe(false);
     // Excel reports #VALUE! for text that is not a boolean, including the empty string.
-    expect(conditionOf("abc")).toEqual({ _error: "#VALUE!" });
-    expect(conditionOf("")).toEqual({ _error: "#VALUE!" });
+    expect(conditionOf("abc")).toMatchObject({ _error: "#VALUE!" });
+    expect(conditionOf("")).toMatchObject({ _error: "#VALUE!" });
   });
 
   it("propagates an error condition instead of coercing it", () => {

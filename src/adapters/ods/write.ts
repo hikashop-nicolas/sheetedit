@@ -50,6 +50,7 @@ export function makeOdsCell(doc: Document, cell: Cell, edited: boolean): Element
 function applyOdsValue(doc: Document, c: Element, cell: Cell): void {
   for (const ch of Array.from(c.children)) if (ch.localName === "p") c.removeChild(ch);
   for (const a of ["value", "value-type", "date-value", "time-value", "boolean-value", "string-value", "currency"]) c.removeAttributeNS(ODS.office, a);
+  c.removeAttributeNS(ODS.calcext, "value-type"); // a stale "error" would outlive the value it described
   const addText = (text: string) => {
     if (text === "") return;
     const p = doc.createElementNS(ODS.text, "text:p");
@@ -98,6 +99,12 @@ function applyOdsValue(doc: Document, c: Element, cell: Cell): void {
   } else if (cell.kind === "b") {
     c.setAttributeNS(ODS.office, "office:value-type", "boolean");
     c.setAttributeNS(ODS.office, "office:boolean-value", cell.value === "TRUE" ? "true" : "false");
+    addText(cell.value);
+  } else if (cell.kind === "e" && cell.formula != null) {
+    // An error result, as LibreOffice writes and reads one back.
+    c.setAttributeNS(ODS.office, "office:value-type", "string");
+    c.setAttributeNS(ODS.office, "office:string-value", "");
+    c.setAttributeNS(ODS.calcext, "calcext:value-type", "error");
     addText(cell.value);
   } else if (cell.kind === "s" || cell.kind === "e") {
     c.setAttributeNS(ODS.office, "office:value-type", "string");

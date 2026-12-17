@@ -1,5 +1,6 @@
 // Shared ODS (ODF spreadsheet) namespaces, formula syntax conversion and
 // length/colour parsing, used by the read, write and style modules.
+import { excelNamesToOdf } from "../../core/odf-names";
 import type { Cell, Phonetic } from "../../core/model";
 import { quoteSheetName } from "../../core/names";
 import { scanSheetPrefixes, spanPrefix, type SheetPrefix } from "../../core/sheet-span";
@@ -131,7 +132,7 @@ export function a1ToOdf(a1: string): string {
     out += plain(a1.slice(at, p.start)) + prefixedToOdf(p);
     at = p.end;
   }
-  return "of:=" + out + plain(a1.slice(at));
+  return "of:=" + excelNamesToOdf(out + plain(a1.slice(at)));
 }
 
 export function odsCellText(cell: Element): string {

@@ -244,7 +244,7 @@ describe("the name box", SLOW, () => {
     const content = strFromU8(unzipSync(await ed.getBytes())["content.xml"]!);
     expect(content).toMatch(/<table:named-range [^>]*table:name="Pair"[^>]*table:cell-range-address="\$Data\.\$A\$1:\.\$A\$2"/);
     const again = readWorkbook(await ed.getBytes());
-    expect(again.definedNames?.get("Pair")).toBe("Data!A1:A2");
+    expect(again.definedNames?.get("Pair")).toBe("Data!$A$1:$A$2");
     ed.destroy();
   });
 });

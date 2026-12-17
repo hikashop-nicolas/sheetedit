@@ -474,7 +474,7 @@ describe("ods", () => {
       "content.xml": strToU8(content),
     } as Record<string, Uint8Array | [Uint8Array, { level: 0 }]>);
     const wb = readWorkbook(bytes);
-    expect(wb.definedNames?.get("Sales")).toBe("Sheet1!A1:A2");
+    expect(wb.definedNames?.get("Sales")).toBe("Sheet1!$A$1:$A$2");
     recalc(wb);
     expect(wb.sheets[0]!.cells.get("3:1")?.value).toBe("7"); // SUM(Sales) = 3 + 4
   });

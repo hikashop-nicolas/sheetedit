@@ -43,9 +43,9 @@ function IPMT(rate: number, per: number, nper: number, pv: number, fv: number, t
   if (per < 1 || per > nper) return NaN;
   const pmt = PMT(rate, nper, pv, fv, type);
   if (per === 1) return type === 1 ? 0 : -pv * rate;
-  const prev = balanceAfter(rate, per - 1, pmt, pv, type);
-  // With payments at the start of the period, the interest accrues on the post-payment balance.
-  return type === 1 ? (prev - pmt) * rate : prev * rate;
+  // Payments at the start: payment k carries the interest on what was left after payment k-1.
+  if (type === 1) return (balanceAfter(rate, per - 2, pmt, pv, type) - pmt) * rate;
+  return balanceAfter(rate, per - 1, pmt, pv, type) * rate;
 }
 
 /** Solve f(x) = 0 by Newton with a bisection fallback; used by RATE / IRR / XIRR. */

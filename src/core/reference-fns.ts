@@ -145,6 +145,20 @@ export function fixIndexSheet(parser: unknown): void {
   const orig = p.functions?.INDEX;
   if (typeof orig !== "function" || (orig as { sheetFixed?: boolean }).sheetFixed) return;
   const fixed = (...args: unknown[]): unknown => {
+    const [ctx, src, rowArg, colArg] = args as [{ utils: { extractRefValue: (a: unknown) => { val: unknown } } }, unknown, unknown, unknown];
+    const num = (a: unknown): number => Number(ctx.utils.extractRefValue(a).val);
+    const given = (a: unknown): boolean => a != null && !(a as { omitted?: boolean }).omitted;
+    if ((given(rowArg) && num(rowArg) < 0) || (given(colArg) && num(colArg) < 0)) return VALUE;
+    // One number into a single row picks a column: INDEX(A1:C1,2) is B1.
+    const area = (src as RefArg)?.ref as { from?: { row: number; col: number }; to?: { row: number; col: number } } | undefined;
+    const value = src;
+    const oneRow = area?.from && area.to ? area.from.row === area.to.row && area.from.col !== area.to.col
+      : Array.isArray(value) && value.length === 1 && Array.isArray(value[0]) && value[0].length > 1;
+    // One number into a reference several rows and columns wide is #REF!, as in Excel.
+    const wide = area?.from && area.to && area.from.row !== area.to.row && area.from.col !== area.to.col;
+    if (wide && !given(colArg) && given(rowArg)) return REF;
+    if (oneRow && !given(colArg) && given(rowArg)) args = [ctx, src, 1, rowArg, ...args.slice(4)];
+    else if (!given(rowArg) && given(colArg)) args = [ctx, src, 0, ...args.slice(3)]; // INDEX(r,,2): row 0
     const out = orig(...args);
     const ref = (out as RefArg)?.ref;
     if (ref && ref.sheet == null) {

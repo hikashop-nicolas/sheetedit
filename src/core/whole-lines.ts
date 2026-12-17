@@ -29,12 +29,12 @@ const COLUMN_RE = /(?<![\p{L}\p{N}_.$'!])((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_
 
 /**
  * A1:A1048576 is a whole column spelled out (LibreOffice writes them so): read it as A:A, outside
- * string literals, so it is cut at the used rows like one.
+ * string literals, so it is cut at the used rows like one. Anchors go too: the engine misreads $A:$A.
  */
 export function spelledWholeColumns(f: string): string {
   if (!f.includes("1048576")) return f;
   return f.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(
-    /(?<![\p{L}\p{N}_.$])(\$?[A-Za-z]{1,3})\$?1:(\$?[A-Za-z]{1,3})\$?1048576(?![\p{N}])/gu, "$1:$2"))).join("");
+    /(?<![\p{L}\p{N}_.$])\$?([A-Za-z]{1,3})\$?1:\$?([A-Za-z]{1,3})\$?1048576(?![\p{N}])/gu, "$1:$2"))).join("");
 }
 
 // A2:D1048576: a column from some row down to the sheet's last row, cut the same way.
@@ -43,12 +43,18 @@ const TALL_RE = /(?<![\p{L}\p{N}_.$'!])((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]
 /** Whether a formula may hold a whole column at all (cheap pre-check). */
 export const mayHaveWholeColumn = (f: string): boolean => /[A-Za-z]\s*:\s*\$?[A-Za-z]/.test(f) || f.includes("1048576");
 
+// (Data!A:C) as written by an expanded name: the parentheses add nothing to a lone reference.
+const WRAPPED_RE = /("(?:[^"]|"")*")|(?<![\p{L}\p{N}_.])\(\s*((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?(\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3})\s*\)/gu;
+const unwrapLoneColumns = (f: string): string =>
+  f.includes("(") ? f.replace(WRAPPED_RE, (all, str?: string, sheet?: string, cols?: string) => (str ? all : `${sheet ?? ""}${cols}`)) : f;
+
 /**
  * Whole columns that are a direct argument of a function in CUT_ARG_FUNCTIONS, rewritten to stop
  * at `rows` (SUM(Data!A:A) reads Data!A1:A40); everything else is left as written.
  */
 export function cutWholeColumnArgs(f: string, rows: number): string {
   if (!mayHaveWholeColumn(f)) return f;
+  f = unwrapLoneColumns(f);
   const stack: (string | undefined)[] = [];
   let out = "";
   let at = 0;

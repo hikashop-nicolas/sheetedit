@@ -322,6 +322,20 @@ describe("text and dates as Excel reads them", () => {
     expect(ev("HLOOKUP(10,B1:C1,1,TRUE)", d)).toBe("2");
     expect(ev("MATCH(4,{5,3,1},-1)", d)).toBe("1");
   });
+  it("knows Excel's pre-2010 statistics names", () => {
+    const close = (f: string, v: number): void => expect(num(f)).toBeCloseTo(v, 5);
+    close("NORMSDIST(0)", 0.5); close("NORMSINV(0.975)", 1.959964); close("NORMDIST(1,0,1,TRUE)", 0.841345);
+    close("CHIDIST(3.84,1)", 0.050043); close("CHIINV(0.05,1)", 3.841459); close("TDIST(2,10,2)", 0.073388);
+    close("TDIST(2,10,1)", 0.036694); close("TINV(0.05,10)", 2.228139); close("FDIST(3,2,10)", 0.095367);
+    close("BINOMDIST(3,10,0.5,FALSE)", 0.117188); close("CRITBINOM(10,0.5,0.5)", 5); close("POISSON(2,3,TRUE)", 0.423190);
+    close("EXPONDIST(1,1,TRUE)", 0.632121); close("HYPGEOMDIST(1,4,8,20)", 0.363261); close("LOGNORMDIST(4,3.5,1.2)", 0.039084);
+    close("NEGBINOMDIST(10,5,0.25)", 0.055049); close("BETADIST(2,8,10,1,3)", 0.685470); close("WEIBULL(105,20,100,TRUE)", 0.929581);
+    close("CONFIDENCE(0.05,2.5,50)", 0.692952); close("COVAR(A1:A5,C1:C5)", 0.8); close("PERCENTRANK(A1:A5,3)", 0.5);
+    expect(ev("TDIST(-1,10,2)")).toBe("#NUM!");
+    close("PERCENTRANK.INC(A1:A5,2)", 0.25); close("PERCENTRANK.EXC(A1:A5,4)", 0.666); close("PERCENTRANK(A1:A5,5,2)", 1);
+    expect(ev("PERCENTRANK(A1:A5,9)")).toBe("#N/A");
+  });
+
   it("applies operators and IF element by element", () => {
     const d = "x,1,2\ny,3,4\nx,5,6\n";
     expect(ev("SUMPRODUCT(--(B1:B3>2))", d)).toBe("2");
@@ -334,6 +348,7 @@ describe("text and dates as Excel reads them", () => {
     expect(ev("MIN(IF(B1:B3>1,B1:B3))", d)).toBe("3");
     expect(ev('INDEX($B$1:$B$3,SMALL(IF($A$1:$A$3="x",ROW($A$1:$A$3)),2))', d)).toBe("5");
     expect(ev("SUM(ROW(A1:A3))", d)).toBe("6");
+    expect(ev("SUMPRODUCT(CEILING.MATH(B1:B3,2))", d)).toBe("12"); // 2+4+6
   });
   it("refuses text arguments that are not numbers", () => {
     expect(ev('AVERAGE("a","b")')).toBe("#VALUE!");
@@ -342,6 +357,57 @@ describe("text and dates as Excel reads them", () => {
     expect(ev("SUM(B1:B5)")).toBe("0");
     expect(ev('COUNT("a",1)')).toBe("1");
     expect(ev('VALUE("")')).toBe("#VALUE!");
+  });
+  it("answers edge cases as Excel does", () => {
+    expect(ev('ISBLANK("")')).toBe("FALSE");
+    expect(num("TIME(27,0,0)")).toBeCloseTo(0.125, 12);
+    expect(ev("TIME(-1,0,0)")).toBe("#NUM!");
+    expect(ev("LN(-1)")).toBe("#NUM!");
+    expect(ev("LOG(8,1)")).toBe("#DIV/0!");
+    expect(ev('REPLACE("abc",0,1,"x")')).toBe("#VALUE!");
+    expect(ev("PRODUCT(B1:B5)")).toBe("0");
+    expect(ev("ADDRESS(2,3)")).toBe("$C$2");
+    expect(num("CUMIPMT(0.055/12,24,5000,4,6,1)")).toBeCloseTo(-57.5412415342, 8);
+    expect(num("T.INV.2T(0.05,10)")).toBeCloseTo(2.228138852, 8);
+    expect(num("BETA.INV(0.5,8,8)")).toBeCloseTo(0.5, 9);
+  });
+  it("reads a blank cell argument as 0, empty text or FALSE", () => {
+    // H1 is empty. The engine passed it on as an object: LEN(H1) was 15, "[object Object]".
+    expect(ev('CONCATENATE("a",H1,"b")')).toBe("ab");
+    expect(ev("LEN(H1)")).toBe("0");
+    expect(ev('EXACT(H1,"")')).toBe("TRUE");
+    expect(ev("ROUND(H1,0)")).toBe("0");
+    expect(ev("ROUND(2.5,H1)")).toBe("3");
+    expect(ev("NOT(H1)")).toBe("TRUE");
+    expect(ev("FACT(H1)")).toBe("1");
+  });
+  it("reads time parts to the nearest second", () => {
+    expect(ev("MINUTE(39066.7763888878)")).toBe("38"); // 18:37:59.9999
+    expect(ev("HOUR(0.99999999)")).toBe("0");
+    expect(ev("SECOND(TIME(1,2,3))")).toBe("3");
+    expect(ev('MINUTE("12:45")')).toBe("45");
+    expect(ev("HOUR(-1)")).toBe("#NUM!");
+  });
+  it("formats with FIXED", () => {
+    expect(ev("FIXED(12,0)")).toBe("12");
+    expect(ev("FIXED(12)")).toBe("12.00");
+    expect(ev("FIXED(1234.567,1)")).toBe("1,234.6");
+    expect(ev("FIXED(1234.567,-2)")).toBe("1,200");
+    expect(ev("FIXED(-1234.5,0,TRUE)")).toBe("-1235");
+    expect(ev('FIXED("x")')).toBe("#VALUE!");
+  });
+  it("indexes one row by column and refuses negative positions", () => {
+    expect(ev("INDEX(A1:C1,2)")).toBe("a");
+    expect(ev("INDEX({1,2,3},3)")).toBe("3");
+    expect(ev("INDEX(A1:C1,,2)")).toBe("a");
+    expect(ev("INDEX(A1:C5,-1,1)")).toBe("#VALUE!");
+    expect(ev("INDEX(A1:A5,3)")).toBe("4");
+  });
+  it("shows numbers to Excel's 15 significant digits", () => {
+    expect(ev('TEXT(0.123456789012345678,"0.000000000000000000")')).toBe("0.123456789012346000");
+    expect(ev('TEXT(2^53+1,"0")')).toBe("9007199254740990");
+    expect(ev('TEXT(5,"[<=10]0.0;0")')).toBe("5.0");
+    expect(ev('TEXT(50,"[<=10]0.0;0")')).toBe("50");
   });
 });
 
@@ -366,5 +432,141 @@ describe("error cells", () => {
     }
     expect(withErr("IFNA(H1,7)", { value: "#N/A" })).toBe("7");
     expect(withErr('VALUE("")', {})).toBe("#VALUE!");
+  });
+  it("count around errors and pass the rest on", () => {
+    expect(withErr("COUNT(H1:H2,A1:A5)", { value: "#DIV/0!" })).toBe("5");
+    expect(withErr("COUNTA(H1:H2)", { value: "#DIV/0!" })).toBe("1");
+    expect(withErr("PRODUCT(H1,2)", { value: "#N/A" })).toBe("#N/A");
+    expect(withErr("MEDIAN(H1,2)", { value: "#NUM!" })).toBe("#NUM!");
+    expect(withErr('COUNTIF(#REF!,"a")', {})).toBe("#REF!");
+    expect(withErr('SUMIFS(#N/A,A1:A5,">1")', {})).toBe("#N/A");
+    expect(withErr('COUNTIF(A1:A5,">1")', {})).toBe("3");
+  });
+});
+
+describe("legacy (implicit intersection) formulas", () => {
+  /** A formula at I3 typed in pre-dynamic-array Excel: a range in a one-value place is its row 3 cell. */
+  function legacy(formula: string): string {
+    const wb = readCsv(DATA);
+    const s = wb.sheets[0]!;
+    s.cells.set("3:9", { row: 3, col: 9, value: "", kind: "blank", formula, implicit: true } as never);
+    s.maxRow = 9; s.maxCol = 9;
+    recalc(wb);
+    return getCell(s, 3, 9)?.value ?? "";
+  }
+  it("read the cell on their own row and never spill", () => {
+    expect(legacy("A1:A5*2")).toBe("8");
+    expect(legacy('IF(B1:B5="c",C1:C5,0)')).toBe("44002");
+    expect(legacy("A:A+1")).toBe("5");
+    expect(legacy("SUM(A1:A5)")).toBe("14");
+    expect(legacy("SUMPRODUCT((A1:A5>2)*1)")).toBe("3");
+    expect(legacy("A6:A9")).toBe("#VALUE!");
+  });
+});
+
+describe("Excel's finer points", () => {
+  it("turns signs into numbers and unknown names into #NAME?", () => {
+    expect(ev("--TRUE")).toBe("1");
+    expect(ev("+TRUE")).toBe("TRUE");
+    expect(ev('ISNUMBER(--"3")')).toBe("TRUE");
+    expect(ev('--"x"')).toBe("#VALUE!");
+    expect(ev("SUM(--(A1:A5>2))")).toBe("3");
+    expect(ev("foo")).toBe("#NAME?");
+    expect(ev("SUM(a)")).toBe("#NAME?");
+    expect(ev("IFNA(#N/A,1)")).toBe("1");
+  });
+  it("reads an empty first argument of AND, OR and IF as FALSE", () => {
+    expect(ev("AND(,TRUE)")).toBe("FALSE");
+    expect(ev("OR(,TRUE)")).toBe("TRUE");
+    expect(ev("AND(TRUE,)")).toBe("FALSE");
+    expect(ev("IF(,1,2)")).toBe("2");
+  });
+  it("shows General when no format condition holds", () => {
+    expect(ev('TEXT(10,"[<10]#"" Wow""")')).toBe("10");
+    expect(ev('TEXT(5,"[<10]#"" Wow""")')).toBe("5 Wow");
+    expect(ev('TEXT(3,"[>5]0;[<0]-0")')).toBe("3");
+  });
+  it("refuses one index into a reference several rows and columns wide", () => {
+    expect(ev("INDEX(A1:C5,2)")).toBe("#REF!");
+    expect(ev("INDEX(A1:C5,2,1)")).toBe("1");
+  });
+  it("matches COUNTIF criteria by type, as Excel does", () => {
+    const wb = readCsv("x\n");
+    const s = wb.sheets[0]!;
+    const put = (row: number, col: number, value: string, kind: string) => s.cells.set(`${row}:${col}`, { row, col, value, kind } as never);
+    const count = (crit: string, value: string, kind: string): string => {
+      put(1, 2, value, kind);
+      s.cells.set("1:3", { row: 1, col: 3, value: "", kind: "blank", formula: `COUNTIF(B1,${crit})` } as never);
+      s.maxRow = 1; s.maxCol = 3;
+      recalc(wb);
+      return getCell(s, 1, 3)?.value ?? "";
+    };
+    expect(count("1", "1", "s")).toBe("1"); // a number matches text spelling it
+    expect(count('"="', "", "s")).toBe("0"); // "=" is blank cells only
+    expect(count('"<>"', "", "s")).toBe("1"); // empty text is not blank
+    expect(count('""', "", "s")).toBe("1");
+    expect(count('"A~?B"', "A?B", "s")).toBe("1"); // ~ escapes a wildcard
+    expect(count('"A~?B"', "AxB", "s")).toBe("0");
+    expect(count('"1*2"', "12342", "n")).toBe("0"); // wildcards match text only
+    expect(count('"*"', "5", "n")).toBe("0");
+    expect(count('"TRUE"', "TRUE", "s")).toBe("0"); // TRUE means the boolean
+    expect(count('"TRUE"', "TRUE", "b")).toBe("1");
+  });
+});
+
+describe("approximate lookups", () => {
+  it("search as Excel does, which shows on unsorted data", () => {
+    const keys = [33, 33, 33, 33, 33, 33, 5, 33, 100, 33];
+    const d = keys.map((k, i) => `${k},r${i}`).join("\n") + "\n";
+    expect(ev("VLOOKUP(33,A1:B10,2,TRUE)", d)).toBe("r5");
+    expect(ev("VLOOKUP(40,A1:B10,2)", d)).toBe("r7");
+    expect(ev("MATCH(33,A1:A10,1)", d)).toBe("6");
+  });
+  it("read MATCH wildcards and VLOOKUP's odd arguments as Excel does", () => {
+    const d = "Albert,1\nCharles,2\nEd,3\nGreg,4\nIan,5\nCedric,6\n";
+    expect(ev('MATCH("G?eg",A1:A6,1)', d)).toBe("4");
+    expect(ev('MATCH("*Ian*",A1:A6,-1)', d)).toBe("5");
+    expect(ev('VLOOKUP("Ed",A1:B6,"x",FALSE)', d)).toBe("#REF!");
+    expect(ev('VLOOKUP("Ed",A1:B6,2,"TRUE")', d)).toBe("#VALUE!");
+    expect(ev('VLOOKUP("Ed",A1:B6,"x",NA())', d)).toBe("#N/A");
+    expect(ev('VLOOKUP("Ed",A1:B6,2,)', d)).toBe("3");
+    expect(ev("VLOOKUP(H1,A1:B6,2,FALSE)", d)).toBe("#N/A"); // a blank lookup value
+  });
+});
+
+describe("Excel's errors and odd arguments", () => {
+  const d = "3,a\n1,b\n";
+  it("give real error values that ISERROR sees", () => {
+    expect(ev("(-1)^0.5", d)).toBe("#NUM!");
+    expect(ev("0^-1", d)).toBe("#DIV/0!");
+    expect(ev("POWER(-1,0.5)", d)).toBe("#NUM!");
+    expect(ev('ISERROR(--"x")', d)).toBe("TRUE");
+    expect(ev('ISERROR(ABS("x"))', d)).toBe("TRUE");
+    expect(ev('ISERROR(IF("x",1,2))', d)).toBe("TRUE");
+    expect(ev("ISNA(SUM({1,2}+{1,2,3}))", d)).toBe("TRUE");
+  });
+  it("truncate digit and length counts", () => {
+    expect(ev("ROUND(1.00001,1.1)", d)).toBe("1");
+    expect(ev("ROUNDUP(1.21,1.9)", d)).toBe("1.3");
+    expect(ev('RIGHT("abcde","2.99")', d)).toBe("de");
+    expect(ev('MID("abcdef",2.9,2.9)', d)).toBe("bc");
+  });
+  it("read blanks, text and booleans as Excel does", () => {
+    expect(ev("LN(H1)", d)).toBe("#NUM!");
+    expect(ev('DATE("x",1,1)', d)).toBe("#VALUE!");
+    expect(ev('DATEVALUE("01Janeiro")', d)).toBe("#VALUE!"); // English month names only
+    expect(ev('DATEVALUE("1-Jan-2001")', d)).toBe("36892");
+    expect(ev('DATEVALUE("January 1, 2001")', d)).toBe("36892");
+    expect(ev('DATEVALUE("31 Feb 2001")', d)).toBe("#VALUE!");
+    expect(ev('YEAR(DATEVALUE("1 Jan"))', d)).toBe(String(new Date().getFullYear()));
+    expect(ev('COUNTA(2,"A","",#REF!,#DIV/0!)', d)).toBe("5");
+    expect(ev('MODE(1,"1",2,3)', d)).toBe("#N/A");
+    expect(ev('CONCAT({TRUE,FALSE},"x")', d)).toBe("TRUEFALSEx");
+    expect(ev('PERCENTILE(A1:A2,"AA")', d)).toBe("#VALUE!");
+    expect(ev('RANK("x",A1:A2,0)', d)).toBe("#VALUE!");
+    expect(ev("AVEDEV(B1:B2)", d)).toBe("#NUM!");
+    expect(ev("SUMXMY2(B1:B2,A1:A2)", d)).toBe("#DIV/0!");
+    expect(ev("SUMXMY2({1,2},{3,4})", d)).toBe("8");
+    expect(ev('ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")', d)).toBe("[Book1]Sheet1!$C2");
   });
 });

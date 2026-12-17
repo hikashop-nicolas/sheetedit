@@ -1,5 +1,5 @@
 import type { Cell, CellKind, CellStyle, CondFormat, Phonetic, Sheet, TextRun, Workbook } from "../../core/model";
-import { colToLetters, formatNumber, getCell, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt } from "../../core/model";
+import { colToLetters, formatNumber, getCell, key, lettersToCol, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, shiftFormula } from "../../core/model";
 import { pivotColumnItems, type PivotFunc } from "../../core/pivot";
 import { durationToSerial, isoToSerial } from "../../core/dates";
 import { isInvariantText } from "../../core/regional";
@@ -228,19 +228,30 @@ function readOdsProtection(table: Element): SheetProtection | undefined {
 }
 
 // One ODF cell address ("$Sheet1.$A$1" or ".$A$1") -> A1 ("Sheet1!A1" or "A1").
-function odfRefToA1(part: string): string {
+function odfRefToA1(part: string, keepAbs = false): string {
   const dot = part.indexOf(".");
   const sheet = dot > 0 ? part.slice(0, dot).replace(/^\$/, "").replace(/^'|'$/g, "") : "";
-  const cell = part.slice(dot + 1).replace(/\$/g, "");
+  const cell = keepAbs ? part.slice(dot + 1) : part.slice(dot + 1).replace(/\$/g, "");
   return sheet ? `${sheet}!${cell}` : cell;
 }
 // An ODF cell-range-address -> an A1 reference ("Sheet1!A1:B2"); the end cell drops its sheet.
-function odfAddrToA1(addr: string): string {
+function odfAddrToA1(addr: string, keepAbs = false): string {
   const parts = addr.split(":");
-  const first = odfRefToA1(parts[0]!);
+  const first = odfRefToA1(parts[0]!, keepAbs);
   if (parts.length === 1) return first;
-  const second = odfRefToA1(parts[1]!);
+  const second = odfRefToA1(parts[1]!, keepAbs);
   return `${first}:${second.includes("!") ? second.split("!")[1] : second}`;
+}
+
+// LibreOffice's Err:NNN codes (any language's prefix) as the Excel error each becomes in .xlsx.
+const ODF_ERR: Record<string, string> = { "502": "#NUM!", "503": "#NUM!", "504": "#VALUE!", "519": "#VALUE!", "522": "#VALUE!", "523": "#NUM!", "524": "#REF!", "525": "#NAME?", "532": "#DIV/0!" };
+
+/** An error result's text as an Excel error value. */
+function odfErrorValue(text: string): string {
+  const t = text.trim();
+  if (/^#(NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|SPILL!|CALC!|GETTING_DATA)$/.test(t)) return t;
+  const code = /(\d{3})$/.exec(t)?.[1];
+  return (code && ODF_ERR[code]) || "#VALUE!";
 }
 
 export function readOds(files: Record<string, Uint8Array>): Workbook {
@@ -265,7 +276,10 @@ export function readOds(files: Record<string, Uint8Array>): Workbook {
     const range = nr.localName === "named-range";
     const raw = range ? nr.getAttribute("table:cell-range-address") : nr.getAttribute("table:expression");
     if (!name || !raw) continue;
-    const target = range ? odfAddrToA1(raw) : odfToA1(raw);
+    // Relative parts count from the name's base cell; rebase them onto A1, which is how recalc reads them.
+    let target = range ? odfAddrToA1(raw, true) : odfToA1(raw);
+    const base = /\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(nr.getAttribute("table:base-cell-address") ?? "");
+    if (base) target = shiftFormula(target, 1 - Number(base[2]), 1 - lettersToCol(base[1]!.toUpperCase()), true);
     const table = nr.parentElement?.parentElement;
     if (table?.localName === "table") (wb.localNames ??= []).push({ name, sheet: table.getAttribute("table:name") ?? "", ref: target });
     else definedNames.set(name, target);
@@ -946,6 +960,10 @@ export function parseOdsRow(rowEl: Element, styles: OdsStyles): ParsedOdsCell[] 
     } else if (valueType === "boolean") {
       value = cellEl.getAttribute("office:boolean-value") === "true" ? "TRUE" : "FALSE";
       kind = "b";
+    } else if (valueType === "string" && formulaRaw && cellEl.getAttribute("calcext:value-type") === "error") {
+      // LibreOffice stores an error result as an empty string, with the error's (localised) text shown.
+      value = odfErrorValue(text);
+      kind = "e";
     } else if (valueType === "string") {
       const rich = odsCellRich(cellEl); // base text + furigana (text:ruby), not the reading folded in
       value = cellEl.getAttribute("office:string-value") ?? rich.text;

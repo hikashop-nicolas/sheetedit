@@ -1,10 +1,12 @@
-import { broadcastOperators } from "./array-ops";
+import { acceptBlanks, broadcastFunctions, broadcastOperators, guardScalarArgs, propagateErrors } from "./array-ops";
+import { odfNamesForCalc } from "./odf-names";
+import { intersectScalarRanges } from "./implicit";
 import FormulaParser from "fast-formula-parser";
 import type { Cell, CellKind, Sheet, Workbook } from "./model";
 import { MAX_ROW, colToLetters, commaDecimalText, ensureCell, lettersToCol, formatNumber, getCell, numToStr, parseA1Ref, shiftFormula, typedValue } from "./model";
 import { isDateFmt } from "./dates";
 import { dynamicArrayFunctions } from "./dynamic-arrays";
-import { extraFunctions } from "./functions";
+import { extraFunctions, odfFunctions } from "./functions";
 import { financialFunctions } from "./financial";
 import { allowRawRefs, fixBlankCompare, fixBlankResults, fixIndexSheet, referenceFunctions } from "./reference-fns";
 import { expandLet, hasLet } from "./let-expand";
@@ -14,8 +16,55 @@ import { expandValueNames, findName, forgetValueNames } from "./names";
 import { SPAN_FUNCTIONS, expandSheetSpans, type SheetExtent } from "./sheet-span";
 import { cutWholeColumnArgs, hasAnchoredLine, spelledWholeColumns, unanchorLines } from "./whole-lines";
 
+acceptBlanks(FormulaParser as never);
+
 /** "=A1:A9" in a pre-dynamic-array formula: the cell of that range on the formula's own row
     (or column), or #VALUE! when it has none, which is Excel's implicit intersection. */
+// A range in a formula, outside strings; used to spot implicit formulas that may return arrays.
+const RANGE_IN_RE = /\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+|\{/;
+
+/**
+ * Excel's implicit intersection of an array result: a one-column result takes the formula's row
+ * within a same-height range of the formula, a one-row result its column; otherwise #VALUE!.
+ */
+/** A leftover bare word like "a" or "foo" is an unknown name (#NAME?); the grammar took it for a
+    broken column reference. Defined names spelled so were already inlined. */
+function unknownLetterNames(f: string, names: Map<string, string> | undefined): string {
+  return f.split(/("(?:[^"]|"")*"|'(?:[^']|'')*'!?|#[A-Za-z0-9/]+[!?]?)/).map((part, i) => (i % 2 ? part : part.replace(
+    /(?<![\w.$:!#\]])([A-Za-z]{1,3})(?![\w.(!:$\[])/g,
+    (all, w: string, at: number, s: string) => (/:\s*$/.test(s.slice(0, at)) || names?.has(w) || names?.has(w.toUpperCase()) ? all : "#NAME?")))).join("");
+}
+
+/** AND(,TRUE): the grammar drops a leading empty argument, which in these functions is FALSE. */
+function leadingEmptyFalse(f: string): string {
+  return f.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(/(?<![\w.])(AND|OR|XOR|IF)\(\s*,/gi, "$1(FALSE,"))).join("");
+}
+
+function intersectResult(grid: unknown[][], f: string, row: number, col: number): unknown {
+  const rows = grid.length, cols = grid[0]?.length ?? 0;
+  if (rows * cols <= 1) return grid[0]?.[0] ?? 0;
+  const text = f.replace(/"(?:[^"]|"")*"/g, '""');
+  const ranges: { r1: number; c1: number; r2: number; c2: number }[] = [];
+  for (const m of text.matchAll(/\$?([A-Za-z]{1,3})\$?(\d+):\$?([A-Za-z]{1,3})\$?(\d+)/g)) {
+    const c1 = lettersToCol(m[1]!), r1 = Number(m[2]), c2 = lettersToCol(m[3]!), r2 = Number(m[4]);
+    ranges.push({ r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) });
+  }
+  // A whole column (A:C) is read down to the used rows, so its height is the result's.
+  for (const m of text.matchAll(/(?<![A-Za-z0-9_$])\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![A-Za-z0-9_(])/g)) {
+    const c1 = lettersToCol(m[1]!), c2 = lettersToCol(m[2]!);
+    ranges.push({ r1: 1, c1: Math.min(c1, c2), r2: rows, c2: Math.max(c1, c2) });
+  }
+  let i = rows === 1 ? 0 : -1, j = cols === 1 ? 0 : -1;
+  for (const g of ranges) {
+    if (i < 0 && g.r2 - g.r1 + 1 === rows && row >= g.r1 && row <= g.r2) i = row - g.r1;
+    if (j < 0 && g.c2 - g.c1 + 1 === cols && col >= g.c1 && col <= g.c2) j = col - g.c1;
+  }
+  // ROW/COLUMN of a range, or an array function, is not a range read in a value's place: the first shows.
+  if ((i < 0 || j < 0) && (/^\s*(?:ROW|COLUMN)\s*\(/i.test(f) || SPILL_FN_RE.test(f))) return grid[0]?.[0] ?? 0;
+  if (i < 0 || j < 0) return new FormulaErr("#VALUE!");
+  return grid[i]?.[j] ?? 0;
+}
+
 function intersectInline(f: string, row: number, col: number): string {
   const m = /^((?:'[^']+'|[^!]+)!)?\$?([A-Za-z]{1,3})\$?(\d+):\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(f);
   if (!m) return f;
@@ -36,14 +85,17 @@ function argValue(c: Cell | undefined): unknown {
 }
 
 /**
- * A name spelled like column letters (A, B, ATT) parses as a column, so put its target in
- * its place. Strings, quoted sheets, functions, A:A spans and qualified refs are left alone.
+ * A name spelled like column letters (A, B, ATT) or a cell (num1, an .ods name) parses as a
+ * reference, so put its target in its place. Strings, quoted sheets, functions, A:A spans and qualified refs are left alone.
  */
 function inlineColumnNames(f: string, names: Map<string, string> | undefined): string {
   if (!names?.size) return f;
   let cols: Map<string, string> | undefined;
   for (const [n, ref] of names) {
-    if (/^[A-Za-z]{1,3}$/.test(n) && !ref.startsWith("#")) (cols ??= new Map()).set(n.toUpperCase(), ref);
+    // Cell- or column-like spellings, and ranges down to the last row: those become their target, so
+    // the whole-column cut sees them (a million-row name read in a value's place was a hang).
+    const tall = /^(?:'[^']+'!|[^!:(]+!)?\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?1048576$/.test(ref);
+    if ((/^[A-Za-z]{1,3}\d{0,7}$/.test(n) || tall) && !ref.startsWith("#")) (cols ??= new Map()).set(n.toUpperCase(), ref);
   }
   if (!cols) return f;
   let out = "";
@@ -71,6 +123,21 @@ type CellRef = { sheet: string; row: number; col: number };
 type RangeRef = { sheet: string; from: { row: number; col: number }; to: { row: number; col: number } };
 
 /** A name's target: the formula's own sheet-scoped name first, then the workbook's, any case. */
+// A plain reference with a relative part ($I1, A$1, B2:C3): such a name means a cell placed relative
+// to the formula that uses it, its target being written as seen from A1.
+const RELATIVE_REF_RE = /^(?:'(?:[^']|'')+'!|[^!'"():,]+!)?(?:\$?[A-Za-z]{1,3}\$?\d+)(?::\$?[A-Za-z]{1,3}\$?\d+)?$/;
+const hasRelativePart = (ref: string): boolean =>
+  [...ref.replace(/^.*!/, "").matchAll(/(\$?)[A-Za-z]{1,3}(\$?)\d+/g)].some((m) => !m[1] || !m[2]);
+
+/** The relative names a formula on `sheet` sees, by upper-case name (its sheet's own names win). */
+function relativeNamesOf(wb: Workbook, sheet: string): Map<string, string> {
+  const m = new Map<string, string>();
+  const add = (n: string, ref: string) => { if (RELATIVE_REF_RE.test(ref) && hasRelativePart(ref)) m.set(n.toUpperCase(), ref); else m.delete(n.toUpperCase()); };
+  for (const [n, ref] of wb.definedNames ?? []) add(n, ref);
+  for (const l of wb.localNames ?? []) if (l.sheet === sheet) add(l.name, l.ref);
+  return m;
+}
+
 function nameTarget(wb: Workbook, name: string, sheet?: string): string | undefined {
   const low = name.toLowerCase();
   const local = sheet != null ? wb.localNames?.find((n) => n.sheet === sheet && n.name.toLowerCase() === low) : undefined;
@@ -231,6 +298,8 @@ interface AggState {
   err: unknown;
   /** Text typed as an argument that is not a number. */
   badText?: boolean;
+  /** COUNT/COUNTA: an error is a value to count (or skip), not the result. */
+  countErrors?: boolean;
 }
 
 function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
@@ -251,7 +320,8 @@ function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
     }
     if (typeof v === "object") {
       if (isErr(v)) {
-        agg.err = v;
+        if (agg.countErrors) agg.countA++;
+        else agg.err = v;
         return;
       }
       // Range/union wrappers carry their cells in .data; single results in .value.
@@ -274,10 +344,10 @@ function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
       return;
     }
     if (!inRange && typeof v === "string") agg.badText = true; // =SUM("a") is #VALUE! in Excel; COUNT/COUNTA take it
-    if (v !== "") agg.countA++; // non-numeric, non-empty: text or an in-range boolean
+    agg.countA++; // text (empty text too: COUNTA counts ""), or an in-range boolean
   };
-  const run = (args: unknown[]): AggState => {
-    const agg: AggState = { sum: 0, count: 0, countA: 0, min: Infinity, max: -Infinity, err: null };
+  const run = (args: unknown[], countErrors = false): AggState => {
+    const agg: AggState = { sum: 0, count: 0, countA: 0, min: Infinity, max: -Infinity, err: null, countErrors };
     for (const a of args) walk(a, false, agg);
     return agg;
   };
@@ -300,14 +370,9 @@ function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
       const a = run(args);
       return a.err ?? (a.badText ? FE.VALUE : a.count ? a.max : 0);
     },
-    COUNT: (...args) => {
-      const a = run(args);
-      return a.err ?? a.count;
-    },
-    COUNTA: (...args) => {
-      const a = run(args);
-      return a.err ?? a.countA;
-    },
+    // COUNT skips errors and COUNTA counts them; neither returns one.
+    COUNT: (...args) => run(args, true).count,
+    COUNTA: (...args) => run(args, true).countA,
     ...aFunctions(FE, isErr),
   };
 }
@@ -455,29 +520,57 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   // name is the other thing that looks like one: it means that table's data body.
   const nameToRef = (name: string, sheet?: string): CellRef | RangeRef | null => {
     const ref = nameTarget(wb, name, sheet);
-    if (ref) return parseNameRef(ref, defaultSheet ?? "");
+    if (ref) return parseNameRef(ref, sheet ?? defaultSheet ?? "");
     const body = tableBodyRef(wb, name);
-    return body ? parseNameRef(body, defaultSheet ?? "") : null;
+    return body ? parseNameRef(body, sheet ?? defaultSheet ?? "") : null;
   };
 
   /** What the parser actually sees: LET expanded, and structured table references turned into the
       plain ranges they name. Both are textual rewrites the engine has no notion of. */
   // The dependency pass and the evaluation pass prepare the same text: do it once.
   const prepared = new Map<string, string>();
-  const prepare = (formula: string, row: number): string => {
-    const key = `${usedRows()}|${hasTableRef(formula) ? row : ""}|${formula}`;
+  // Names a formula sees: the workbook's, with its own sheet's names on top.
+  const namesFor = new Map<string, Map<string, string> | undefined>();
+  const namesOf = (sheet: string): Map<string, string> | undefined => {
+    if (!wb.localNames?.some((l) => l.sheet === sheet)) return wb.definedNames;
+    let m = namesFor.get(sheet);
+    if (!m) {
+      m = new Map(wb.definedNames ?? []);
+      for (const l of wb.localNames) if (l.sheet === sheet) m.set(l.name, l.ref);
+      namesFor.set(sheet, m);
+    }
+    return m;
+  };
+  // Relative names written out where they are used, shifted from A1 to the formula's own cell.
+  const relBySheet = new Map<string, Map<string, string>>();
+  const withRelativeNames = (f: string, sheet: string, row: number, col: number): string => {
+    let m = relBySheet.get(sheet);
+    if (!m) relBySheet.set(sheet, (m = relativeNamesOf(wb, sheet)));
+    if (!m.size) return f;
+    return f.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'!?|(?<![\w.!$:\\])([A-Za-z_\\][\w.]*)(?![\w.(!:\[])/g, (all, id?: string) => {
+      const ref = id ? m!.get(id.toUpperCase()) : undefined;
+      if (!ref) return all;
+      // Excel wraps a name pushed past the sheet's edge round to the other side; LibreOffice calls it #REF!.
+      const at = shiftFormula(ref, row - 1, col - 1, wb.kind === "ods" ? "signed" : true);
+      return at.includes("#REF!") ? "#REF!" : at;
+    });
+  };
+  const prepare = (formula: string, row: number, sheet: string): string => {
+    const key = `${usedRows()}|${hasTableRef(formula) ? row : ""}|${wb.localNames?.length ? sheet : ""}|${formula}`;
     const hit = prepared.get(key);
     if (hit !== undefined) return hit;
-    const out = prepareOnce(formula, row);
+    const out = prepareOnce(formula, row, sheet);
     prepared.set(key, out);
     return out;
   };
-  const prepareOnce = (formula: string, row: number): string => {
-    let f = formula;
+  const prepareOnce = (formula: string, row: number, sheet: string): string => {
+    let f = wb.kind === "ods" ? odfNamesForCalc(formula) : formula;
     if (hasTableRef(f)) f = expandTableRefs(f, wb, row);
     if (hasLet(f)) f = expandLet(f);
-    f = expandSheetSpans(expandValueNames(inlineColumnNames(f, wb.definedNames), wb.definedNames), sheetNames, extentOf);
+    f = expandSheetSpans(expandValueNames(inlineColumnNames(f, namesOf(sheet)), wb.definedNames), sheetNames, extentOf);
     if (hasAnchoredLine(f)) f = unanchorLines(f);
+    if (f.includes("(,")) f = leadingEmptyFalse(f);
+    if (/[A-Za-z]/.test(f) && !/LAMBDA\s*\(/i.test(f)) f = unknownLetterNames(f, namesOf(sheet));
     return cutWholeColumnArgs(spelledWholeColumns(f), usedRows());
   };
 
@@ -486,7 +579,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   for (const node of nodes) {
     let refs: Array<Record<string, unknown>> = [];
     try {
-      const depSrc = prepare(node.cell.formula!, node.cell.row);
+      const depSrc = prepare(withRelativeNames(node.cell.formula!, node.sheet.name, node.cell.row, node.cell.col), node.cell.row, node.sheet.name);
       const key = `${node.sheet.name}\u0001${node.cell.row}:${node.cell.col}\u0001${depSrc}`;
       const hit = depCache.get(key);
       if (hit) refs = hit;
@@ -603,10 +696,13 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       }
       return out;
     },
-    functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...financialFunctions(), ...referenceFunctions() },
+    functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...odfFunctions(), ...financialFunctions(), ...referenceFunctions() },
   });
   allowRawRefs(parser);
   broadcastOperators(parser);
+  guardScalarArgs(parser);
+  broadcastFunctions(parser);
+  propagateErrors(parser);
   fixIndexSheet(parser);
   fixBlankCompare(parser);
   fixBlankResults(parser);
@@ -659,6 +755,22 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       }
     node.cell.dynSpill = { r: r0 + rows - 1, c: c0 + cols - 1 };
   };
+  let implicitArr = false;
+  let preparedF = "";
+  // A formula with each range-valued name written as its range, so implicit intersection sees it.
+  const rangeNames = (sheet: string): Map<string, string> => {
+    const m = new Map<string, string>();
+    for (const [n, ref] of wb.definedNames ?? []) if (ref.includes(":")) m.set(n.toUpperCase(), ref);
+    for (const l of wb.localNames ?? []) if (l.sheet === sheet && l.ref.includes(":")) m.set(l.name.toUpperCase(), l.ref);
+    return m;
+  };
+  const namesBySheet = new Map<string, Map<string, string>>();
+  const withNameTargets = (f: string, sheet: string): string => {
+    let m = namesBySheet.get(sheet);
+    if (!m) namesBySheet.set(sheet, (m = rangeNames(sheet)));
+    if (!m.size) return f;
+    return f.replace(/"(?:[^"]|"")*"|(?<![\w.!$:])([A-Za-z_\\][\w.]*)(?![\w.(!:])/g, (all, id?: string) => (id && m!.get(id.toUpperCase())) || all);
+  };
   for (const node of order) {
     let res: unknown;
     sawDateFmt = undefined; // reset per formula; onCell/onRange set it while evaluating
@@ -667,10 +779,22 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       // dynamic-array producer, or a bare range reference. Requesting it for every formula would
       // change fast-formula-parser's error propagation on lone cell refs (a #REF! becomes #VALUE!).
       // LET has no runtime scope in the parser, so it is expanded away textually before parsing.
-      let f = prepare(node.cell.formula!, node.cell.row);
+      let f = prepare(withRelativeNames(node.cell.formula!, node.sheet.name, node.cell.row, node.cell.col), node.cell.row, node.sheet.name);
       if (node.cell.implicit && node.cell.arrayRef == null && BARE_RANGE_RE.test(f)) f = intersectInline(f, node.cell.row, node.cell.col);
-      const wantArray = node.cell.arrayRef != null || SPILL_FN_RE.test(f) || BARE_RANGE_RE.test(f);
-      cutWhole = !wantArray && wholeColumnsCuttable(f);
+      // An implicit (pre-dynamic-array) formula over a range reads the whole array, then intersects it below.
+      // A legacy formula reads a range in a one-value place as the cell on its own row or column.
+      if (node.cell.implicit && node.cell.arrayRef == null) {
+        const named = withNameTargets(f, node.sheet.name);
+        if (RANGE_IN_RE.test(named) || /[A-Za-z]:\$?[A-Za-z]|\d:\$?\d/.test(named)) f = intersectScalarRanges(named, node.cell.row, node.cell.col);
+      }
+      const shape = f;
+      // A legacy cell never spills: array functions there show their first value, as old Excel does.
+      implicitArr = !!node.cell.implicit && node.cell.arrayRef == null && (SPILL_FN_RE.test(f) || RANGE_IN_RE.test(shape));
+      // A typed formula over a range may return an array, which spills as in Excel 365.
+      const wantArray = implicitArr || RANGE_IN_RE.test(f) || node.cell.arrayRef != null || SPILL_FN_RE.test(f) || BARE_RANGE_RE.test(f);
+      // An implicit formula only needs the used rows of a whole column: its own row is one of them.
+      cutWhole = (!wantArray || implicitArr) && wholeColumnsCuttable(f);
+      preparedF = f;
       inSubtotal = SUBTOTAL_RE.test(f);
       res = parser.parse(f, { row: node.cell.row, col: node.cell.col, sheet: node.sheet.name }, wantArray);
     } catch (err) {
@@ -698,6 +822,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       if (String(res) === "#NAME?" && node.cell.calcFailed !== "circular") node.cell.calcFailed = "name";
       continue;
     }
+    if (implicitArr && Array.isArray(res)) res = intersectResult(res as unknown[][], withNameTargets(preparedF, node.sheet.name), node.cell.row, node.cell.col);
     // Dynamic-array spill: a plain formula returning a multi-cell 2D array (UNIQUE/SORT/FILTER/
     // SEQUENCE/TRANSPOSE, a range ref, etc.) spills instead of collapsing to its top-left cell.
     if (!node.cell.arrayRef && Array.isArray(res)) {
@@ -776,7 +901,7 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
   let cutWhole = false; // set per formula: whole columns may stop at the used rows
   const nameToRef = (name: string, sheet?: string): CellRef | RangeRef | null => {
     const ref = nameTarget(wb, name, sheet) ?? tableBodyRef(wb, name);
-    return ref ? parseNameRef(ref, defaultSheet ?? "") : null;
+    return ref ? parseNameRef(ref, sheet ?? defaultSheet ?? "") : null;
   };
   const parser = new FP({
     onVariable: (name: string, sheet?: string) => nameToRef(name, sheet),
@@ -796,10 +921,13 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
       }
       return out;
     },
-    functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...financialFunctions(), ...referenceFunctions() },
+    functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...odfFunctions(), ...financialFunctions(), ...referenceFunctions() },
   });
   allowRawRefs(parser);
   broadcastOperators(parser);
+  guardScalarArgs(parser);
+  broadcastFunctions(parser);
+  propagateErrors(parser);
   fixIndexSheet(parser);
   fixBlankCompare(parser);
   fixBlankResults(parser);
