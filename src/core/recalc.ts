@@ -1,6 +1,6 @@
 import FormulaParser from "fast-formula-parser";
 import type { Cell, CellKind, Sheet, Workbook } from "./model";
-import { MAX_ROW, commaDecimalText, ensureCell, formatNumber, getCell, numToStr, parseA1Ref, shiftFormula, typedValue } from "./model";
+import { MAX_ROW, colToLetters, commaDecimalText, ensureCell, lettersToCol, formatNumber, getCell, numToStr, parseA1Ref, shiftFormula, typedValue } from "./model";
 import { isDateFmt } from "./dates";
 import { dynamicArrayFunctions } from "./dynamic-arrays";
 import { extraFunctions } from "./functions";
@@ -12,6 +12,29 @@ import { deferredMayBeUncomputed, isSheetLoaded } from "./lazy-sheet";
 import { expandValueNames, findName, forgetValueNames } from "./names";
 import { SPAN_FUNCTIONS, expandSheetSpans, type SheetExtent } from "./sheet-span";
 import { cutWholeColumnArgs, hasAnchoredLine, unanchorLines } from "./whole-lines";
+
+/** "=A1:A9" in a pre-dynamic-array formula: the cell of that range on the formula's own row
+    (or column), or #VALUE! when it has none, which is Excel's implicit intersection. */
+function intersectInline(f: string, row: number, col: number): string {
+  const m = /^((?:'[^']+'|[^!]+)!)?\$?([A-Za-z]{1,3})\$?(\d+):\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(f);
+  if (!m) return f;
+  const sheet = m[1] ?? "";
+  const c1 = lettersToCol(m[2]!), r1 = Number(m[3]), c2 = lettersToCol(m[4]!), r2 = Number(m[5]);
+  if (c1 === c2 && r1 === r2) return `${sheet}${m[2]}${r1}`; // one cell is just that cell
+  if (c1 === c2 && row >= Math.min(r1, r2) && row <= Math.max(r1, r2)) return `${sheet}${m[2]}${row}`;
+  if (r1 === r2 && col >= Math.min(c1, c2) && col <= Math.max(c1, c2)) return `${sheet}${colToLetters(col)}${r1}`;
+  return "#VALUE!";
+}
+
+const FormulaErr = (FormulaParser as unknown as { FormulaError: new (code: string) => object }).FormulaError;
+
+/** A cell as a formula reads it: an error cell is the error itself, so ISNA/IFERROR see it. */
+function argValue(c: Cell | undefined): unknown {
+  if (c?.kind === "e" && /^#[A-Z0-9/!?.]+$/.test(c.value)) return new FormulaErr(c.value);
+  return typedValue(c);
+}
+
+const SUBTOTAL_RE = /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i;
 
 type CellRef = { sheet: string; row: number; col: number };
 type RangeRef = { sheet: string; from: { row: number; col: number }; to: { row: number; col: number } };
@@ -175,6 +198,8 @@ interface AggState {
   min: number;
   max: number;
   err: unknown;
+  /** Text typed as an argument that is not a number. */
+  badText?: boolean;
 }
 
 function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
@@ -217,6 +242,7 @@ function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
       feed(agg, Number(v));
       return;
     }
+    if (!inRange && typeof v === "string") agg.badText = true; // =SUM("a") is #VALUE! in Excel; COUNT/COUNTA take it
     if (v !== "") agg.countA++; // non-numeric, non-empty: text or an in-range boolean
   };
   const run = (args: unknown[]): AggState => {
@@ -227,20 +253,21 @@ function fastAggregates(): Record<string, (...args: unknown[]) => unknown> {
   return {
     SUM: (...args) => {
       const a = run(args);
-      return a.err ?? a.sum;
+      return a.err ?? (a.badText ? FE.VALUE : a.sum);
     },
     AVERAGE: (...args) => {
       const a = run(args);
       if (a.err) return a.err;
+      if (a.badText) return FE.VALUE;
       return a.count ? a.sum / a.count : FE.DIV0;
     },
     MIN: (...args) => {
       const a = run(args);
-      return a.err ?? (a.count ? a.min : 0);
+      return a.err ?? (a.badText ? FE.VALUE : a.count ? a.min : 0);
     },
     MAX: (...args) => {
       const a = run(args);
-      return a.err ?? (a.count ? a.max : 0);
+      return a.err ?? (a.badText ? FE.VALUE : a.count ? a.max : 0);
     },
     COUNT: (...args) => {
       const a = run(args);
@@ -515,6 +542,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   // Excel propagates a date format to a formula that reads a date (=A1+1 shows a date, not a
   // serial). Note the first date-formatted cell each formula reads, then inherit it for display.
   let sawDateFmt: string | number | undefined;
+  let inSubtotal = false;
   const noteFmt = (c: Cell | undefined) => {
     if (c?.numFmt != null && isDateFmt(c.numFmt)) sawDateFmt ??= c.numFmt;
   };
@@ -524,7 +552,8 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       if (sheetOf(ref.sheet) === null) return FE.REF;
       const c = lookup(ref.sheet, ref.row, ref.col);
       noteFmt(c);
-      return typedValue(c);
+      if (inSubtotal && c?.formula != null && SUBTOTAL_RE.test(c.formula)) return null; // SUBTOTAL skips other subtotals
+      return argValue(c);
     },
     onRange: (ref: { sheet?: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
       if (sheetOf(ref.sheet) === null) return [[FE.REF]];
@@ -536,7 +565,8 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
         for (let c = ref.from.col; c <= to.col; c++) {
           const cl = lookup(ref.sheet, r, c);
           noteFmt(cl);
-          rowArr.push(typedValue(cl));
+          // SUBTOTAL and AGGREGATE leave out the subtotals inside their ranges, so totals do not count twice.
+          rowArr.push(inSubtotal && cl?.formula != null && SUBTOTAL_RE.test(cl.formula) ? null : argValue(cl));
         }
         out.push(rowArr);
       }
@@ -605,9 +635,11 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       // dynamic-array producer, or a bare range reference. Requesting it for every formula would
       // change fast-formula-parser's error propagation on lone cell refs (a #REF! becomes #VALUE!).
       // LET has no runtime scope in the parser, so it is expanded away textually before parsing.
-      const f = prepare(node.cell.formula!, node.cell.row);
+      let f = prepare(node.cell.formula!, node.cell.row);
+      if (node.cell.implicit && node.cell.arrayRef == null && BARE_RANGE_RE.test(f)) f = intersectInline(f, node.cell.row, node.cell.col);
       const wantArray = node.cell.arrayRef != null || SPILL_FN_RE.test(f) || BARE_RANGE_RE.test(f);
       cutWhole = !wantArray && wholeColumnsCuttable(f);
+      inSubtotal = SUBTOTAL_RE.test(f);
       res = parser.parse(f, { row: node.cell.row, col: node.cell.col, sheet: node.sheet.name }, wantArray);
     } catch (err) {
       // Unsupported function / parse error: keep the file's cached value, but
@@ -715,7 +747,7 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
     onVariable: (name: string, sheet?: string) => nameToRef(name, sheet),
     onCell: (ref: { sheet?: string; row: number; col: number }) => {
       if (sheetOf(ref.sheet) === null) return FE.REF;
-      return typedValue(lookup(ref.sheet, ref.row, ref.col));
+      return argValue(lookup(ref.sheet, ref.row, ref.col));
     },
     onRange: (ref: { sheet?: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
       if (sheetOf(ref.sheet) === null) return [[FE.REF]];
@@ -724,7 +756,7 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
       const to = whole ? { row: usedRows(), col: ref.to.col } : capRange(ref.from, ref.to, ref.sheet ?? defaultSheet, extentOf);
       for (let r = ref.from.row; r <= to.row; r++) {
         const rowArr: unknown[] = [];
-        for (let c = ref.from.col; c <= to.col; c++) rowArr.push(typedValue(lookup(ref.sheet, r, c)));
+        for (let c = ref.from.col; c <= to.col; c++) rowArr.push(argValue(lookup(ref.sheet, r, c)));
         out.push(rowArr);
       }
       return out;

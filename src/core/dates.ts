@@ -127,10 +127,11 @@ export function parseDateInput(raw: string, order: DayOrder): ParsedDateInput | 
     fmt = "yyyy-mm-dd";
     tm = [m[5], m[6], m[7]];
   } else {
-    m = new RegExp("^(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4})" + time).exec(s);
+    m = new RegExp("^(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4}|\\d{2})" + time).exec(s);
     if (!m) return null;
     const a = Number(m[1]), b = Number(m[3]);
     y = Number(m[4]);
+    if (m[4]!.length === 2) y += y < 30 ? 2000 : 1900; // Excel's cutoff: 00-29 is 20xx, 30-99 is 19xx
     if (a > 12 && b <= 12) [d, mo] = [a, b];
     else if (b > 12 && a <= 12) [mo, d] = [a, b];
     else if (order === "dmy") [d, mo] = [a, b];

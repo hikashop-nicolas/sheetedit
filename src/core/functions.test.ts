@@ -59,6 +59,22 @@ describe("statistics", () => {
     expect(ev("AGGREGATE(9,0,A1:A5)")).toBe("14");
     expect(ev("AGGREGATE(14,0,A1:A5,1)")).toBe("5"); // LARGE
   });
+
+  it("SUBTOTAL leaves out the subtotals inside its range, so a grand total does not count twice", () => {
+    const wb = readCsv("1\n2\n\n4\n");
+    const s = wb.sheets[0]!;
+    s.cells.set("3:1", { row: 3, col: 1, value: "", kind: "blank", formula: "SUBTOTAL(9,A1:A2)" } as never);
+    s.cells.set("5:1", { row: 5, col: 1, value: "", kind: "blank", formula: "SUBTOTAL(9,A1:A4)" } as never);
+    s.maxRow = 5;
+    recalc(wb);
+    expect(getCell(s, 3, 1)?.value).toBe("3");
+    expect(getCell(s, 5, 1)?.value).toBe("7");
+  });
+
+  it("COUNTIFS and SUMIFS run once per item of an array criterion", () => {
+    expect(ev('SUM(COUNTIFS(B1:B5,{"a","b"}))')).toBe("4");
+    expect(ev('SUM(SUMIFS(A1:A5,B1:B5,{"a","c"}))')).toBe("12");
+  });
 });
 
 describe("multi-criteria aggregates", () => {
@@ -207,5 +223,58 @@ describe("modern array functions spill", () => {
     s.maxRow = 6; s.maxCol = 6;
     recalc(wb);
     expect([1, 2, 3, 4].map((r) => getCell(s, r, 5)?.value)).toEqual(["1", "2", "3", "4"]);
+  });
+});
+
+describe("text and dates as Excel reads them", () => {
+  it("takes a two-digit year from 30 as 19xx and below as 20xx", () => {
+    expect(ev('DATEVALUE("1/1/30")')).toBe("10959");
+    expect(ev('DATEVALUE("1/1/29")')).toBe("47119");
+  });
+  it("formats booleans and text with TEXT as they are", () => {
+    expect(ev('TEXT(TRUE,"0.00")')).toBe("TRUE");
+    expect(ev('TEXT("jello","-@-@-")')).toBe("-jello-jello-");
+    expect(ev('TEXT("hi",";;;@")')).toBe("hi");
+    expect(ev('TEXT("12","0.00")')).toBe("12.00");
+    expect(ev('TEXT(1/0,"0")')).toBe("#DIV/0!");
+  });
+  it("counts ISO weeks from Monday", () => {
+    expect(ev("ISOWEEKNUM(45298)")).toBe("1"); // Sunday 2024-01-07
+    expect(ev("ISOWEEKNUM(45299)")).toBe("2"); // Monday 2024-01-08
+    expect(ev("ISOWEEKNUM(45657)")).toBe("1"); // Tuesday 2024-12-31
+    expect(ev("ISOWEEKNUM(44197)")).toBe("53"); // Friday 2021-01-01
+    expect(ev("ISOWEEKNUM(1)")).toBe("52");
+  });
+  it("refuses text arguments that are not numbers", () => {
+    expect(ev('AVERAGE("a","b")')).toBe("#VALUE!");
+    expect(ev('SUM("a",1)')).toBe("#VALUE!");
+    expect(ev('SUM("3",1)')).toBe("4");
+    expect(ev("SUM(B1:B5)")).toBe("0");
+    expect(ev('COUNT("a",1)')).toBe("1");
+    expect(ev('VALUE("")')).toBe("#VALUE!");
+  });
+});
+
+describe("error cells", () => {
+  /** H1 holds an error (a formula's or a typed one); evaluate a formula that reads it. */
+  function withErr(formula: string, err: { formula?: string; value?: string }): string {
+    const wb = readCsv(DATA);
+    const s = wb.sheets[0]!;
+    s.cells.set("1:8", { row: 1, col: 8, value: err.value ?? "", kind: err.value ? "e" : "blank", formula: err.formula } as never);
+    s.cells.set("9:9", { row: 9, col: 9, value: "", kind: "blank", formula } as never);
+    s.maxRow = 9; s.maxCol = 9;
+    recalc(wb);
+    return getCell(s, 9, 9)?.value ?? "";
+  }
+  it("pass the error itself to the formulas that read them", () => {
+    for (const e of [{ formula: "1/0" }, { value: "#DIV/0!" }]) {
+      expect(withErr("ISERROR(H1)", e)).toBe("TRUE");
+      expect(withErr("IFERROR(H1,5)", e)).toBe("5");
+      expect(withErr("H1+1", e)).toBe("#DIV/0!");
+      expect(withErr("SUM(H1:H2)", e)).toBe("#DIV/0!");
+      expect(withErr("ISNA(H1)", e)).toBe("FALSE");
+    }
+    expect(withErr("IFNA(H1,7)", { value: "#N/A" })).toBe("7");
+    expect(withErr('VALUE("")', {})).toBe("#VALUE!");
   });
 });

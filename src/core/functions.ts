@@ -1,6 +1,8 @@
 import FormulaParser from "fast-formula-parser";
 import { asMatrix, asNumber, asScalar, cmp } from "./dynamic-arrays";
 import { makeIf } from "./if-fn";
+import { dateToSerial, parseDateInput, serialToParts } from "./dates";
+import { regional } from "./regional";
 
 // Excel functions fast-formula-parser ships as empty stubs (they throw "not implemented"), supplied
 // here so real workbooks recalculate instead of showing a stale cached value. Grouped by family:
@@ -215,6 +217,9 @@ function SWITCH(expr: unknown, ...rest: unknown[]): unknown {
 }
 
 /** The custom-function map to merge into the parser config. */
+const builtins = (new FormulaParser({}) as unknown as { functions: Record<string, (...a: unknown[]) => unknown> }).functions;
+const builtinDateValue = builtins.DATEVALUE;
+
 export function extraFunctions(): Record<string, (...args: unknown[]) => unknown> {
   // IF: the library never dereferences its condition, so `IF(A1,x,y)` always took the true
   // branch. See if-fn.ts.
@@ -222,16 +227,55 @@ export function extraFunctions(): Record<string, (...args: unknown[]) => unknown
   const statAgg = (fn: (v: number[]) => unknown) => (...args: unknown[]): unknown => fn(args.flatMap(nums));
   const sortedAgg = (fn: (v: number[], k: number) => unknown) => (a: unknown, k: unknown): unknown => fn(nums(a).sort((x, y) => x - y), asNumber(k, 0));
   // SUMIFS/AVERAGEIFS/MAXIFS/MINIFS take the value range first, then (range, criteria) pairs.
-  const overPairs = (fn: (picked: number[]) => unknown) => (valueRange: unknown, ...pairs: unknown[]): unknown => {
+  // A criterion given as an array ({"a","b"}) runs once per item and answers an array, as in Excel.
+  const liftCriteria = (pairs: unknown[], one: (pairs: unknown[]) => unknown): unknown => {
+    const k = pairs.findIndex((p, i) => i % 2 === 1 && flat(p).length > 1);
+    if (k < 0) return one(pairs);
+    return asMatrix(pairs[k]).map((row) => row.map((crit) => liftCriteria(pairs.map((p, i) => (i === k ? crit : p)), one)));
+  };
+  const overPairs = (fn: (picked: number[]) => unknown) => (valueRange: unknown, ...allPairs: unknown[]): unknown => liftCriteria(allPairs, (pairs) => {
     const idx = matchingIndices(pairs);
     if (!idx) return VALUE;
     const vals = flat(valueRange);
     const picked: number[] = [];
     for (const i of idx) { const v = vals[i]; if (typeof v === "number" && Number.isFinite(v)) picked.push(v); }
     return fn(picked);
-  };
+  });
   return {
     IF: (...args: unknown[]) => IF(args[0], args[1], args[2], args[3]),
+    // TEXT keeps booleans and non-numeric text: TEXT(TRUE,"0") is "TRUE", TEXT("hi","-@-") is "-hi-".
+    TEXT: (value: unknown, format: unknown) => {
+      const v = asScalar(value), f = asScalar(format);
+      if (v instanceof (FE as unknown as new () => object)) return v;
+      if (f instanceof (FE as unknown as new () => object)) return f;
+      const fmt = f == null ? "" : String(f);
+      const keep = typeof v === "boolean" || (typeof v === "string" && (v.trim() === "" || !Number.isFinite(Number(v))));
+      try {
+        return (FormulaParser.SSF.format as (f: string, v: unknown) => string)(fmt, keep ? v : v == null ? 0 : Number(v));
+      } catch {
+        return VALUE;
+      }
+    },
+    // ISO week: Monday starts the week, from the serial itself (the library counts Sunday as day 0).
+    ISOWEEKNUM: (date: unknown) => {
+      const v = asScalar(date);
+      const serial = typeof v === "string" ? parseDateInput(v, regional().dayOrder)?.serial : typeof v === "number" ? v : v == null ? 0 : NaN;
+      if (serial == null || !Number.isFinite(serial) || serial < 0) return VALUE;
+      const n = Math.floor(serial);
+      const thursday = n - (((n + 5) % 7) + 1) + 4; // the week's Thursday decides its year
+      if (thursday < 1) return 52; // late December 1899 (and serial 0)
+      const parts = serialToParts(thursday);
+      if (!parts) return NUM;
+      return Math.floor((thursday - dateToSerial(parts.y, 1, 1)) / 7) + 1;
+    },
+    // DATEVALUE("1/1/30") is 1930 in Excel, which reads a two-digit year from 30 as 19xx.
+    DATEVALUE: (text: unknown) => {
+      const v = asScalar(text);
+      if (typeof v !== "string") return VALUE;
+      const p = parseDateInput(v, regional().dayOrder);
+      if (p && !p.timeOnly) return Math.floor(p.serial);
+      return builtinDateValue ? builtinDateValue(text) : VALUE;
+    },
     // lookup
     MATCH: (a, b, c) => MATCH(a, b, c),
     XMATCH: (a, b, c, d) => XMATCH(a, b, c, d),
@@ -243,7 +287,7 @@ export function extraFunctions(): Record<string, (...args: unknown[]) => unknown
     AVERAGEIFS: overPairs((v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : DIV0)),
     MAXIFS: overPairs((v) => (v.length ? Math.max(...v) : 0)),
     MINIFS: overPairs((v) => (v.length ? Math.min(...v) : 0)),
-    COUNTIFS: (...pairs: unknown[]) => matchingIndices(pairs)?.length ?? VALUE,
+    COUNTIFS: (...pairs: unknown[]) => liftCriteria(pairs, (p) => matchingIndices(p)?.length ?? VALUE),
     // statistics
     MEDIAN: statAgg((v) => { if (!v.length) return NUM; const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; }),
     MODE: statAgg((v) => { const c = new Map<number, number>(); for (const n of v) c.set(n, (c.get(n) ?? 0) + 1); let best: number | null = null, bc = 1; for (const n of v) { const k = c.get(n)!; if (k > bc) { bc = k; best = n; } } return best ?? NA; }),
@@ -277,7 +321,8 @@ export function extraFunctions(): Record<string, (...args: unknown[]) => unknown
     UPPER: (t: unknown) => text(asScalar(t)).toUpperCase(),
     SUBSTITUTE: (a, b, c, d) => SUBSTITUTE(a, b, c, d),
     TEXTJOIN: (a, b, ...rest) => TEXTJOIN(a, b, ...rest),
-    VALUE: (t: unknown) => { const s = text(asScalar(t)).trim().replace(/,/g, ""); if (s === "") return 0; const n = Number(s.endsWith("%") ? s.slice(0, -1) : s); return Number.isFinite(n) ? (s.endsWith("%") ? n / 100 : n) : VALUE; },
+    // VALUE("") is #VALUE! in Excel; an empty cell (null) is 0.
+    VALUE: (t: unknown) => { const raw = asScalar(t); if (raw === "") return VALUE; const s = text(raw).trim().replace(/,/g, ""); if (s === "") return 0; const n = Number(s.endsWith("%") ? s.slice(0, -1) : s); return Number.isFinite(n) ? (s.endsWith("%") ? n / 100 : n) : VALUE; },
     // Excel's SEARCH is case-INsensitive (FIND is the case-sensitive one); the library's is not.
     SEARCH: (needle: unknown, hay: unknown, start?: unknown) => {
       const n = text(asScalar(needle)).toLowerCase(), h = text(asScalar(hay)).toLowerCase();
