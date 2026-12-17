@@ -225,6 +225,8 @@ export interface XlsBook {
   /** Chart sheets and dialog / VB sheets that were not loaded. */
   skippedSheets: string[];
   encrypted?: "xor" | "rc4" | "cryptoapi";
+  /** The password the user opened it with (not the built-in default), to lock it again on save. */
+  openPassword?: string;
   summary?: Map<string, Uint8Array>;
   /** The _VBA_PROJECT_CUR storage's streams, by path within it ("VBA/dir"). */
   vba?: { name: string; data: Uint8Array }[];

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { getCell } from "../../core/model";
 import { readWorkbook } from "../../core/workbook";
 import { md5, passwordHash16, Rc4, sha1, xorKeyAndArray } from "./crypto";
-import { readXlsBook, xlsPasswordState } from "./read";
+import { readXlsBook, xlsPasswordState, XlsPasswordError } from "./read";
+import { readXls } from "./index";
+import { writeXls } from "./write";
 import { writeCfbStreams } from "./cfb";
 
 const fixture = (): Uint8Array => new Uint8Array(readFileSync(join(__dirname, "../../fixtures/compound.xls")));
@@ -46,5 +48,25 @@ describe("xls read", () => {
   it("fails with a clear error on a stream that is not BIFF", () => {
     const junk = writeCfbStreams([{ name: "Workbook", data: new Uint8Array(600).fill(7) }]);
     expect(() => readXlsBook(junk)).toThrow(/damaged/);
+  });
+});
+
+describe("password-protected .xls", () => {
+  const locked = (): Uint8Array => new Uint8Array(readFileSync(join(__dirname, "../../fixtures/locked.xls")));
+  const names = (wb: ReturnType<typeof readWorkbook>) => [...wb.sheets[0]!.cells.values()].map((c) => String(c.value));
+
+  it("opens with its password and saves locked with it again", () => {
+    expect(() => readXls(locked())).toThrow(XlsPasswordError);
+    const wb = readXls(locked(), { password: "open sesame" });
+    expect(wb.xls?.openPassword).toBe("open sesame");
+    const saved = writeXls(wb);
+    expect(xlsPasswordState(saved)).toBe("required");
+    expect(xlsPasswordState(saved, "nope")).toBe("wrong");
+    const back = readXls(saved, { password: "open sesame" });
+    expect(names(back).sort()).toEqual(names(wb).sort());
+  });
+
+  it("saves an unlocked workbook without a password", () => {
+    expect(xlsPasswordState(writeXls(readWorkbook(fixture())))).toBe("none");
   });
 });

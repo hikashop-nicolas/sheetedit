@@ -12,6 +12,7 @@ import { argbToCss, colWidthToPx, maxDigitWidth, readTheme, resolveColor } from 
 import { colWidthChars, timePeriodFormula } from "../xlsx/write";
 import { body, Bytes, MAX_REC, RecStream } from "./bytes";
 import { readCfbAll, writeCfbStreams } from "./cfb";
+import { cryptStream, newRc4CryptoApi } from "./crypto";
 import { vbaPartOf } from "../../core/vba";
 import { md5 } from "./crypto";
 import { CompileError, compileFormula, type CompileEnv, type Ctx } from "./formula-write";
@@ -1004,6 +1005,8 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
   // ---- globals ----------------------------------------------------------------------------
   const g = new RecStream();
   g.rec(0x0809, body().u16(0x0600).u16(0x0005).u16(0x0dbb).u16(0x07cc).u32(0x000100c1).u32(0x00000006));
+  const lock = wb.xls?.openPassword ? newRc4CryptoApi(wb.xls.openPassword) : null;
+  const lockFrom = lock ? g.rec(0x002f, lock.filePass).len : 0;
   g.rec(0x00e1, body().u16(1200));
   g.rec(0x00c1, body().u16(0));
   g.rec(0x00e2);
@@ -1108,7 +1111,9 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
   });
   const stream = new Bytes();
   for (const p of parts) stream.bytes(p);
-  const entries = [{ name: "Workbook", data: stream.out() }];
+  const workbook = stream.out();
+  if (lock) cryptStream(workbook, lockFrom, lock.cipher, null);
+  const entries = [{ name: "Workbook", data: workbook }];
   const summary = wb.xls?.summary;
   if (summary?.size) for (const [k, v] of summary) entries.push({ name: k, data: v });
   else entries.push({ name: "\u0005SummaryInformation", data: propertySet(SUMMARY_FMTID) }, { name: "\u0005DocumentSummaryInformation", data: propertySet(DOC_SUMMARY_FMTID) });

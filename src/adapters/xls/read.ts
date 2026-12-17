@@ -4,7 +4,7 @@
 import { colToLetters } from "../../core/model";
 import { type BiffRecord, Cursor, readRichString, readString, readStringNoCch, records, utf16le, type XlsString } from "./biff";
 import { isCfb, readCfbStorage, readCfbStreams } from "./cfb";
-import { type BlockCipher, rc4CryptoApi, rc4Standard, Rc4, xorKeyAndArray } from "./crypto";
+import { type BlockCipher, cryptStream, rc4CryptoApi, rc4Standard, xorKeyAndArray } from "./crypto";
 import { type Blip, type DrawNode, readBlipStore, readDrawingTree, readSheetShapes } from "./escher";
 import { type ChartEnv, chartRecords, readChart } from "./chart-read";
 import { icvCss } from "./palette";
@@ -69,49 +69,13 @@ function newSheet(name: string, state: number): XlsSheet {
   return { name, state, cells: new Map(), rows: new Map(), cols: [], merges: [], links: [], notes: [], dvs: [], condFmts: [], images: [], print: {}, charts: 0, shapes: 0, chartDrawings: 0, chartObjs: [] };
 }
 
-/** Records whose payload stays clear in an encrypted stream. */
-const CLEAR = new Set([0x0809, 0x002f, 0x00e1, 0x0194, 0x0195, 0x0196, 0x0138]);
-
-/** Decrypt every record payload after FILEPASS in place. */
-function decryptStream(s: Uint8Array, from: number, rc4: BlockCipher | null, xor: Uint8Array | null): void {
-  let block = -1, rc: Rc4 | null = null, rcPos = 0;
-  const rcRange = (a: number, b: number, skip: boolean): void => {
-    while (a < b) {
-      const blk = Math.floor(a / 1024);
-      if (blk !== block || !rc || rcPos > a) { block = blk; rc = new Rc4(rc4!.blockKey(blk)); rcPos = blk * 1024; }
-      if (rcPos < a) { rc.apply(s, rcPos, a, true); rcPos = a; }
-      const end = Math.min(b, (blk + 1) * 1024);
-      rc.apply(s, a, end, skip);
-      rcPos = end;
-      a = end;
-    }
-  };
-  let p = from;
-  while (p + 4 <= s.length) {
-    const type = s[p]! | (s[p + 1]! << 8);
-    const len = s[p + 2]! | (s[p + 3]! << 8);
-    const d = p + 4, e = Math.min(s.length, d + len);
-    if (rc4) {
-      rcRange(p, d, true);
-      if (CLEAR.has(type)) rcRange(d, e, true);
-      else if (type === 0x85) { rcRange(d, Math.min(e, d + 4), true); rcRange(Math.min(e, d + 4), e, false); }
-      else rcRange(d, e, false);
-    } else if (xor && !CLEAR.has(type)) {
-      const start = type === 0x85 ? d + 4 : d;
-      for (let i = start; i < e; i++) {
-        const v = s[i]! ^ xor[(i + len) & 15]!; // XorArrayIndex = (data offset + data length) % 16, then +1 per byte
-        s[i] = ((v >> 5) | (v << 3)) & 0xff;
-      }
-    }
-    p = e;
-  }
-}
-
-function setupDecryption(r: BiffRecord, biff: number, password: string | undefined): { rc4: BlockCipher | null; xor: Uint8Array | null; kind: XlsBook["encrypted"] } {
+function setupDecryption(r: BiffRecord, biff: number, password: string | undefined): { rc4: BlockCipher | null; xor: Uint8Array | null; kind: XlsBook["encrypted"]; user: boolean } {
   const c = new Cursor(r.data);
+  let user = false;
   const tryPw = <T>(f: (pw: string) => T | null): T => {
     const viaDefault = f(DEFAULT_PASSWORD);
     if (viaDefault) return viaDefault;
+    user = true;
     if (password == null) throw new XlsPasswordError("password-required");
     const hit = f(password);
     if (!hit) throw new XlsPasswordError("password-wrong");
@@ -123,18 +87,19 @@ function setupDecryption(r: BiffRecord, biff: number, password: string | undefin
   });
   if (biff < 8 || r.data.length === 4) {
     const key = c.u16(), ver = c.u16();
-    return { rc4: null, xor: xorCheck(key, ver), kind: "xor" };
+    return { rc4: null, xor: xorCheck(key, ver), kind: "xor", user };
   }
   const type = c.u16();
   if (type === 0) {
     const key = c.u16(), ver = c.u16();
-    return { rc4: null, xor: xorCheck(key, ver), kind: "xor" };
+    return { rc4: null, xor: xorCheck(key, ver), kind: "xor", user };
   }
   const major = c.u16();
   c.u16(); // minor
   if (major === 1) {
     const salt = c.bytes(16).slice(), ver = c.bytes(16).slice(), hash = c.bytes(16).slice();
-    return { rc4: tryPw((pw) => rc4Standard(pw, salt, ver, hash)), xor: null, kind: "rc4" };
+    const rc4 = tryPw((pw) => rc4Standard(pw, salt, ver, hash));
+    return { rc4, xor: null, kind: "rc4", user };
   }
   // RC4 CryptoAPI: EncryptionHeader then EncryptionVerifier.
   c.u32(); // flags
@@ -147,7 +112,8 @@ function setupDecryption(r: BiffRecord, biff: number, password: string | undefin
   const salt = c.bytes(saltSize).slice(), ver = c.bytes(16).slice();
   c.u32(); // verifier hash size
   const hash = c.bytes(Math.min(20, c.left)).slice();
-  return { rc4: tryPw((pw) => rc4CryptoApi(pw, salt, ver, hash, keyBits)), xor: null, kind: "cryptoapi" };
+  const rc4 = tryPw((pw) => rc4CryptoApi(pw, salt, ver, hash, keyBits));
+  return { rc4, xor: null, kind: "cryptoapi", user };
 }
 
 function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
@@ -184,7 +150,8 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
           book.encrypted = dec.kind;
           stream = stream.slice();
           const from = r.pos + 4 + r.data.length;
-          decryptStream(stream, from, dec.rc4, dec.xor);
+          cryptStream(stream, from, dec.rc4, dec.xor);
+          if (dec.user) book.openPassword = opts.password;
           it = records(stream, from);
           break;
         }

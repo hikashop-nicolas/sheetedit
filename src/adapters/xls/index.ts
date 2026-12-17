@@ -33,6 +33,8 @@ export interface XlsSource {
   /** User-defined (macro) function names, which formulas call by name rather than as _xlfn. */
   udfs: string[];
   encrypted?: "xor" | "rc4" | "cryptoapi";
+  /** The password it was opened with: the save locks it again with it (RC4 CryptoAPI). */
+  openPassword?: string;
   /** The workbook's VBA code name ("ThisWorkbook"), written back as CODENAME. */
   codeName?: string;
 }
@@ -86,6 +88,7 @@ export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?:
     chartDrawings: book.sheets.reduce((n, s) => n + s.chartDrawings, 0),
     udfs: book.names.filter((n) => (n.func || !n.formula) && n.builtin == null && !n.name.startsWith("_xlfn.")).map((n) => n.name),
     encrypted: book.encrypted,
+    ...(book.openPassword != null ? { openPassword: book.openPassword } : {}),
     codeName: book.codeName,
   };
   return wb;

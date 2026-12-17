@@ -206,3 +206,57 @@ export function xorKeyAndArray(password: string): { key: number; verifier: numbe
   }
   return { key, verifier: passwordHash16(password), array: arr };
 }
+
+/** Records whose payload stays clear in an encrypted stream. */
+const CLEAR = new Set([0x0809, 0x002f, 0x00e1, 0x0194, 0x0195, 0x0196, 0x0138]);
+
+/** Decrypt (or, RC4 being symmetric, encrypt) every record payload after FILEPASS in place. */
+export function cryptStream(s: Uint8Array, from: number, rc4: BlockCipher | null, xor: Uint8Array | null): void {
+  let block = -1, rc: Rc4 | null = null, rcPos = 0;
+  const rcRange = (a: number, b: number, skip: boolean): void => {
+    while (a < b) {
+      const blk = Math.floor(a / 1024);
+      if (blk !== block || !rc || rcPos > a) { block = blk; rc = new Rc4(rc4!.blockKey(blk)); rcPos = blk * 1024; }
+      if (rcPos < a) { rc.apply(s, rcPos, a, true); rcPos = a; }
+      const end = Math.min(b, (blk + 1) * 1024);
+      rc.apply(s, a, end, skip);
+      rcPos = end;
+      a = end;
+    }
+  };
+  let p = from;
+  while (p + 4 <= s.length) {
+    const type = s[p]! | (s[p + 1]! << 8);
+    const len = s[p + 2]! | (s[p + 3]! << 8);
+    const d = p + 4, e = Math.min(s.length, d + len);
+    if (rc4) {
+      rcRange(p, d, true);
+      if (CLEAR.has(type)) rcRange(d, e, true);
+      else if (type === 0x85) { rcRange(d, Math.min(e, d + 4), true); rcRange(Math.min(e, d + 4), e, false); }
+      else rcRange(d, e, false);
+    } else if (xor && !CLEAR.has(type)) {
+      const start = type === 0x85 ? d + 4 : d;
+      for (let i = start; i < e; i++) {
+        const v = s[i]! ^ xor[(i + len) & 15]!; // XorArrayIndex = (data offset + data length) % 16, then +1 per byte
+        s[i] = ((v >> 5) | (v << 3)) & 0xff;
+      }
+    }
+    p = e;
+  }
+}
+
+/** A new RC4 CryptoAPI key (128-bit) for `password`: the FILEPASS record body and the cipher. */
+export function newRc4CryptoApi(password: string, random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): { filePass: Uint8Array; cipher: BlockCipher } {
+  const salt = random(16), verifier = random(16);
+  const h0 = sha1(cat(salt, utf16(password.slice(0, 255))));
+  const cipher: BlockCipher = { blockKey: (block) => sha1(cat(h0, u32le(block))).subarray(0, 16) };
+  const encVerifier = verifier.slice(), encHash = sha1(verifier);
+  const rc = new Rc4(cipher.blockKey(0));
+  rc.apply(encVerifier);
+  rc.apply(encHash);
+  const csp = utf16("Microsoft Enhanced Cryptographic Provider v1.0\0");
+  const u16 = (n: number) => new Uint8Array([n & 255, n >> 8]);
+  const header = cat(u32le(0x04), u32le(0), u32le(0x6801), u32le(0x8004), u32le(128), u32le(1), u32le(0), u32le(0), csp);
+  const filePass = cat(u16(1), u16(4), u16(2), u32le(0x04), u32le(header.length), header, u32le(16), salt, encVerifier, u32le(20), encHash);
+  return { filePass, cipher };
+}
