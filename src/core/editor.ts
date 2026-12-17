@@ -562,6 +562,8 @@ export function createSheetEditor(
   // click flattened the cell to one unstyled line. They now stand until the text is actually being
   // changed: typed into, double-clicked, F2, or clicked a second time to place a caret.
   let editCell: { r: number; c: number } | null = null;
+  // A text box drops line breaks, so a multi-line cell shown in one is that text without them.
+  const singleLine = (text: string): string => text.replace(/[\r\n]/g, "");
   const isEditing = (r: number, c: number): boolean => editCell?.r === r && editCell.c === c;
   const beginEditing = (r: number, c: number): void => {
     if (isEditing(r, c)) return;
@@ -621,7 +623,8 @@ export function createSheetEditor(
     },
     onEnter: (v) => {
       if (!activeCell) return;
-      commitValue(activeCell.r, activeCell.c, fromTyped(v));
+      const before = rawOf(activeCell.r, activeCell.c);
+      if (v !== before && v !== singleLine(before)) commitValue(activeCell.r, activeCell.c, fromTyped(v));
       fxbar.setValue(rawOf(activeCell.r, activeCell.c));
       endEditing();
     },
@@ -5239,7 +5242,7 @@ export function createSheetEditor(
         }
         const raw = input.value;
         const before = rawOf(r, c);
-        if (raw === before) {
+        if (raw === before || raw === singleLine(before)) {
           input.value = displayValue(sheet, r, c);
           return;
         }
