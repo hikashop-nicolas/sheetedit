@@ -59,6 +59,9 @@ export interface DataValidation {
   type?: "list" | "whole" | "decimal" | "date" | "time" | "textLength" | "custom";
   /** Comparison for the non-list, non-custom types. */
   operator?: "between" | "notBetween" | "equal" | "notEqual" | "greaterThan" | "lessThan" | "greaterThanOrEqual" | "lessThanOrEqual";
+  /** A condition sheetedit cannot model (ods: an in-list over a formula, say), as the file writes
+      it. Shown on the cell and kept; the rule is not applied here. */
+  raw?: string;
   /** Operand(s): the bound(s) for a comparison, or the expression for a custom rule. */
   formula1?: string;
   formula2?: string;
@@ -247,8 +250,10 @@ export interface Cell {
   /** ods: the original <table:table-cell> element (cloned verbatim if untouched). */
   odfFormula?: string;
   /** Comments / notes on this cell (xlsx legacy comments + threaded comments), newest last.
-      Shown as a marker with a hover popover; preserved via the untouched comment parts. */
-  comments?: { author?: string; text: string }[];
+      Shown as a marker with a hover popover; preserved via the untouched comment parts.
+      ods: `src` is the position of the <office:annotation> a note was read from, so an edit
+      rewrites that annotation and no other. */
+  comments?: { author?: string; text: string; src?: number }[];
   /** Hyperlink on this cell (xlsx <hyperlinks>): an external URL, or an internal
       "Sheet!A1" / defined-name target. Rendered as a clickable link; preserved via the
       untouched sheet XML (sheetedit reads and follows it, it does not rewrite it). */
@@ -361,6 +366,11 @@ export interface Sheet {
   /** Embedded pictures anchored on this sheet (rendered on an overlay; move/resize is written back
       for xlsx, otherwise preserved on save). */
   images?: SheetImage[];
+  /** Embedded OLE objects (a document, a sheet, a PDF), drawn as the preview picture the file
+      stores for them. The object itself is never opened, only kept. */
+  oleObjects?: SheetOleObject[];
+  /** External data ranges (xlsx query tables) fed by a connection sheetedit does not refresh. */
+  dataConnections?: SheetDataConnection[];
   /** Drawing shapes (rect / ellipse / line / ...) anchored on this sheet; rendered as an SVG overlay,
       authored + written back. */
   shapes?: SheetShape[];
@@ -616,6 +626,42 @@ export interface ControlVisuals {
   accelerator?: string;
 }
 
+/**
+ * An embedded OLE object. Only its preview is shown; the object's own bytes stay as they are.
+ * Shares the picture fields the image overlay needs, so it is drawn and moved by the same layer.
+ */
+export interface SheetOleObject {
+  cid?: string;
+  anchor: import("./chart-model").ChartAnchor;
+  /** What made the object: xlsx @progId ("Word.Document.12", "Package"), or the ODF frame name. */
+  progId?: string;
+  name?: string;
+  /** The preview as a data: URI, when the package carries one in a format a page can draw. */
+  dataUri?: string;
+  /** Shown as an icon rather than its content (xlsx dvAspect="DVASPECT_ICON"). */
+  asIcon?: boolean;
+  /** xlsx: the shape id tying the worksheet's oleObject to its VML and drawing anchors. */
+  shapeId?: string;
+  vmlPath?: string;
+  drawingPath?: string;
+  /** ods: the draw:frame and its anchor cell, as for a picture. */
+  odsFrameEl?: Element;
+  odsAnchorCol?: number;
+  odsAnchorRow?: number;
+  odsFrame?: { x: number; y: number; w: number; h: number };
+  /** Moved or resized -> its anchors are rewritten on save. */
+  dirty?: boolean;
+}
+
+/** A range filled from an external data connection (OLE DB, ODBC, web, text) that is kept, not refreshed. */
+export interface SheetDataConnection {
+  name: string;
+  /** The connection's kind, from xl/connections.xml @type (ODBC, OLE DB, web, text, ...). */
+  kind?: string;
+  description?: string;
+  range: { r1: number; c1: number; r2: number; c2: number };
+}
+
 export interface SheetControl {
   /** Stable identity for collaboration; see Sheet.cid for why a position is not enough. */
   cid?: string;
@@ -659,6 +705,9 @@ export interface SheetControl {
   activeXBinPath?: string;
   /** ActiveX: how the control looks and behaves, from the same binary. */
   visuals?: ControlVisuals;
+  /** A third-party ActiveX control: its class id and the preview picture Excel stored for it.
+      Its format is its vendor's, so it is drawn as a labelled placeholder and kept as is. */
+  foreign?: { clsid: string; picture?: string };
   /** List controls: the range the items come from, and the 1-based selection (0 = nothing). */
   sourceRange?: string;
   selected?: number;
@@ -747,6 +796,12 @@ export interface SheetShape {
   /** Text size in points, as the file states it. A 40pt watermark drawn at the default size is
       not a watermark. */
   textSize?: number;
+  textBold?: boolean;
+  textItalic?: boolean;
+  /** The text's own font family, when the file names one rather than a theme role. */
+  textFont?: string;
+  /** WordArt: the text's own effects. A warp is drawn along an arc where it is one, plain otherwise. */
+  wordArt?: { warp?: string; outline?: string; outlineWidth?: number; gradient?: ShapeGradient; noFill?: boolean; shadow?: string; color?: string };
   /** Line ends, as the file names them (triangle / stealth / arrow / oval / diamond / none): the
       start of the line is its head end, the finish its tail end. */
   headEnd?: string;
@@ -764,6 +819,11 @@ export interface SheetShape {
   adjust?: number;
   /** Clockwise rotation in degrees (xlsx <a:xfrm rot>, in 60000ths of one). */
   rotation?: number;
+  /** A SmartArt part: where it sits inside the diagram's frame, in px from the frame's corner, as
+      the diagram's cached drawing lays it out. */
+  inFrame?: { x: number; y: number; w: number; h: number };
+  /** Drawn but not edited: a SmartArt part, whose truth is the diagram's data, not this drawing. */
+  readOnly?: boolean;
   /** For a shape inside a group: where it sits in the group's box, as fractions of it. The group
       shares one anchor, so its members are placed within that box rather than against the grid. */
   within?: { x: number; y: number; w: number; h: number };
@@ -816,6 +876,7 @@ export function drawingExtent(sheet: Sheet): { rows: number; cols: number } {
     cols = Math.max(cols, a.toCol + 1);
   };
   for (const im of sheet.images ?? []) reach(im.anchor);
+  for (const o of sheet.oleObjects ?? []) reach(o.anchor);
   for (const sh of sheet.shapes ?? []) if (!sh.within) reach(sh.anchor);
   for (const ch of sheet.charts ?? []) reach(ch.anchor);
   for (const sl of sheet.slicers ?? []) reach(sl.anchor);

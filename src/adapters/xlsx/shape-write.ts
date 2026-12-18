@@ -66,6 +66,34 @@ function txBodyXml(sh: SheetShape): string {
   return `<xdr:txBody><a:bodyPr anchor="${anchor}"/><a:lstStyle/>${paras}</xdr:txBody>`;
 }
 
+/**
+ * WordArt keeps its look through a text edit: the warp lives in <a:bodyPr> and the outline, fill
+ * and effects in the run's <a:rPr>, so both are carried over from the file onto the new runs. Only
+ * what the model says changed (size, a colour the user picked) is written over them.
+ */
+function keepWordArt(doc: Document, oldTx: Element, fresh: Element, sh: SheetShape): void {
+  const oldBody = kid(oldTx, "bodyPr");
+  const newBody = kid(fresh, "bodyPr");
+  if (oldBody && newBody) fresh.replaceChild(oldBody.cloneNode(true), newBody);
+  const oldR = Array.from(oldTx.getElementsByTagName("*")).find((e) => e.localName === "rPr");
+  if (!oldR) return;
+  for (const r of Array.from(fresh.getElementsByTagName("*")).filter((e) => e.localName === "rPr")) {
+    const keep = oldR.cloneNode(true) as Element;
+    if (sh.textSize) keep.setAttribute("sz", String(Math.round(sh.textSize * 100)));
+    if (sh.textColor && sh.textColor !== sh.wordArt?.color) {
+      for (const c of Array.from(keep.children)) if (/^(solidFill|gradFill|noFill|pattFill)$/.test(c.localName)) keep.removeChild(c);
+      const fill = doc.createElementNS(A, "a:solidFill");
+      const clr = doc.createElementNS(A, "a:srgbClr");
+      clr.setAttribute("val", hex(sh.textColor));
+      fill.appendChild(clr);
+      // Schema order: ln comes before the fill.
+      const ln = kid(keep, "ln");
+      keep.insertBefore(fill, ln ? ln.nextSibling : keep.firstChild);
+    }
+    r.parentNode!.replaceChild(keep, r);
+  }
+}
+
 function anchorPointsXml(sh: SheetShape): string {
   const a = sh.anchor;
   const pt = (tag: string, col: number, colOff: number, row: number, rowOff: number): string =>
@@ -146,7 +174,13 @@ function patchShape(wb: Workbook, sh: SheetShape): void {
       const ref = xfrm ? xfrm.nextSibling : spPr.firstChild; // capture once so inserts keep order
       for (const c of Array.from(newSpPr.children)) spPr.insertBefore(doc.importNode(c, true), ref);
     }
-    if (newTx && sp) { const oldTx = kid(sp, "txBody"); if (oldTx) sp.removeChild(oldTx); sp.appendChild(doc.importNode(newTx, true)); }
+    if (newTx && sp) {
+      const oldTx = kid(sp, "txBody");
+      const fresh = doc.importNode(newTx, true) as Element;
+      if (oldTx && sh.wordArt) keepWordArt(doc, oldTx, fresh, sh);
+      if (oldTx) sp.removeChild(oldTx);
+      sp.appendChild(fresh);
+    }
   }
   wb.files[sh.drawingPath] = serializeXml(doc);
 }

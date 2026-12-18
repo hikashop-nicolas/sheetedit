@@ -580,6 +580,13 @@ const en: Dict = {
   sheetDefaultName: "Sheet{n}",
   importedHtmlNotice: "This file is a web page export, not a real Excel workbook. Saving writes it as {format}.",
   importedXmlNotice: "This file is an Excel 2003 XML spreadsheet. Saving writes it as {format}.",
+  oleObject: "Embedded object: {name}",
+  activeXForeign: "ActiveX control {name} ({clsid}): kept as it is, not run here",
+  dataConnectionTip: "External data from {kind}, connection {name}: kept, not refreshed here",
+  dvRawRule: "Validation rule kept as written, not checked here: {rule}",
+  noteNth: "Note {n}",
+  noteNew: "New note",
+  xlsKeepsOlePictures: "This .xls contains {n} embedded object(s): when you save, each one is kept as its picture only.",
 };
 
 const fr: Dict = {
@@ -1141,6 +1148,13 @@ const fr: Dict = {
   sheetDefaultName: "Feuille{n}",
   importedHtmlNotice: "Ce fichier est un export de page web, pas un vrai classeur Excel. L'enregistrement le convertit en {format}.",
   importedXmlNotice: "Ce fichier est une feuille de calcul XML Excel 2003. L'enregistrement le convertit en {format}.",
+  oleObject: "Objet incorporé : {name}",
+  activeXForeign: "Contrôle ActiveX {name} ({clsid}) : conservé tel quel, non exécuté ici",
+  dataConnectionTip: "Données externes de {kind}, connexion {name} : conservées, non actualisées ici",
+  dvRawRule: "Règle de validation conservée telle quelle, non vérifiée ici : {rule}",
+  noteNth: "Note {n}",
+  noteNew: "Nouvelle note",
+  xlsKeepsOlePictures: "Ce fichier .xls contient {n} objet(s) incorporé(s) : à l'enregistrement, chacun n'est conservé que sous forme d'image.",
 };
 
 const ja: Dict = {
@@ -1702,6 +1716,13 @@ const ja: Dict = {
   sheetDefaultName: "Sheet{n}",
   importedHtmlNotice: "このファイルはWebページ形式のエクスポートで、本来のExcelブックではありません。保存すると{format}として書き出されます。",
   importedXmlNotice: "このファイルはExcel 2003 XMLスプレッドシートです。保存すると{format}として書き出されます。",
+  oleObject: "埋め込みオブジェクト: {name}",
+  activeXForeign: "ActiveX コントロール {name} ({clsid}): そのまま保持され、ここでは実行されません",
+  dataConnectionTip: "{kind} からの外部データ (接続 {name}): 保持されますが、ここでは更新されません",
+  dvRawRule: "入力規則は記述どおりに保持され、ここでは検証されません: {rule}",
+  noteNth: "メモ {n}",
+  noteNew: "新しいメモ",
+  xlsKeepsOlePictures: "この .xls には埋め込みオブジェクトが {n} 個あります。保存すると、それぞれ画像としてのみ保持されます。",
 };
 
 const es: Dict = {
@@ -2263,6 +2284,13 @@ const es: Dict = {
   sheetDefaultName: "Hoja{n}",
   importedHtmlNotice: "Este archivo es una exportación de página web, no un libro de Excel real. Al guardarlo se escribe como {format}.",
   importedXmlNotice: "Este archivo es una hoja de cálculo XML de Excel 2003. Al guardarlo se escribe como {format}.",
+  oleObject: "Objeto incrustado: {name}",
+  activeXForeign: "Control ActiveX {name} ({clsid}): se conserva tal cual, no se ejecuta aquí",
+  dataConnectionTip: "Datos externos de {kind}, conexión {name}: se conservan, no se actualizan aquí",
+  dvRawRule: "Regla de validación conservada tal cual, no se comprueba aquí: {rule}",
+  noteNth: "Nota {n}",
+  noteNew: "Nueva nota",
+  xlsKeepsOlePictures: "Este .xls contiene {n} objeto(s) incrustado(s): al guardar, cada uno se conserva solo como su imagen.",
 };
 
 const de: Dict = {
@@ -2824,6 +2852,13 @@ const de: Dict = {
   sheetDefaultName: "Tabelle{n}",
   importedHtmlNotice: "Diese Datei ist ein Webseiten-Export, keine echte Excel-Arbeitsmappe. Beim Speichern wird sie als {format} geschrieben.",
   importedXmlNotice: "Diese Datei ist eine Excel-2003-XML-Tabelle. Beim Speichern wird sie als {format} geschrieben.",
+  oleObject: "Eingebettetes Objekt: {name}",
+  activeXForeign: "ActiveX-Steuerelement {name} ({clsid}): bleibt unverändert erhalten, wird hier nicht ausgeführt",
+  dataConnectionTip: "Externe Daten aus {kind}, Verbindung {name}: bleiben erhalten, werden hier nicht aktualisiert",
+  dvRawRule: "Gültigkeitsregel bleibt wie geschrieben erhalten, wird hier nicht geprüft: {rule}",
+  noteNth: "Notiz {n}",
+  noteNew: "Neue Notiz",
+  xlsKeepsOlePictures: "Diese .xls enthält {n} eingebettete(s) Objekt(e): Beim Speichern bleibt von jedem nur sein Bild erhalten.",
 };
 
 const pt: Dict = {
@@ -3385,6 +3420,13 @@ const pt: Dict = {
   sheetDefaultName: "Planilha{n}",
   importedHtmlNotice: "Este arquivo é uma exportação de página web, não uma pasta de trabalho do Excel real. Ao salvar, ele é gravado como {format}.",
   importedXmlNotice: "Este arquivo é uma planilha XML do Excel 2003. Ao salvar, ele é gravado como {format}.",
+  oleObject: "Objeto incorporado: {name}",
+  activeXForeign: "Controle ActiveX {name} ({clsid}): mantido como está, não executado aqui",
+  dataConnectionTip: "Dados externos de {kind}, conexão {name}: mantidos, não atualizados aqui",
+  dvRawRule: "Regra de validação mantida como escrita, não verificada aqui: {rule}",
+  noteNth: "Nota {n}",
+  noteNew: "Nova nota",
+  xlsKeepsOlePictures: "Este .xls contém {n} objeto(s) incorporado(s): ao salvar, cada um é mantido apenas como sua imagem.",
 };
 
 const ru: Dict = {
@@ -3946,6 +3988,13 @@ const ru: Dict = {
   sheetDefaultName: "Лист{n}",
   importedHtmlNotice: "Этот файл является экспортом веб-страницы, а не настоящей книгой Excel. При сохранении он будет записан как {format}.",
   importedXmlNotice: "Этот файл является таблицей Excel 2003 XML. При сохранении он будет записан как {format}.",
+  oleObject: "Внедрённый объект: {name}",
+  activeXForeign: "Элемент ActiveX {name} ({clsid}): сохраняется как есть, здесь не выполняется",
+  dataConnectionTip: "Внешние данные из {kind}, подключение {name}: сохраняются, здесь не обновляются",
+  dvRawRule: "Правило проверки сохраняется как записано, здесь не проверяется: {rule}",
+  noteNth: "Заметка {n}",
+  noteNew: "Новая заметка",
+  xlsKeepsOlePictures: "Этот .xls содержит внедрённые объекты ({n}): при сохранении от каждого остаётся только его изображение.",
 };
 
 const zh: Dict = {
@@ -4507,6 +4556,13 @@ const zh: Dict = {
   sheetDefaultName: "Sheet{n}",
   importedHtmlNotice: "此文件是网页导出文件，并非真正的 Excel 工作簿。保存时将写为 {format}。",
   importedXmlNotice: "此文件是 Excel 2003 XML 电子表格。保存时将写为 {format}。",
+  oleObject: "嵌入对象：{name}",
+  activeXForeign: "ActiveX 控件 {name} ({clsid})：按原样保留，此处不运行",
+  dataConnectionTip: "来自 {kind} 的外部数据，连接 {name}：已保留，此处不刷新",
+  dvRawRule: "数据验证规则按原样保留，此处不检查：{rule}",
+  noteNth: "备注 {n}",
+  noteNew: "新备注",
+  xlsKeepsOlePictures: "此 .xls 包含 {n} 个嵌入对象：保存时，每个对象仅保留其图片。",
 };
 
 const it: Dict = {
@@ -5068,6 +5124,13 @@ const it: Dict = {
   sheetDefaultName: "Foglio{n}",
   importedHtmlNotice: "Questo file è un'esportazione di pagina web, non una vera cartella di lavoro Excel. Al salvataggio viene scritto come {format}.",
   importedXmlNotice: "Questo file è un foglio di calcolo XML di Excel 2003. Al salvataggio viene scritto come {format}.",
+  oleObject: "Oggetto incorporato: {name}",
+  activeXForeign: "Controllo ActiveX {name} ({clsid}): mantenuto così com'è, non eseguito qui",
+  dataConnectionTip: "Dati esterni da {kind}, connessione {name}: mantenuti, non aggiornati qui",
+  dvRawRule: "Regola di convalida mantenuta come scritta, non verificata qui: {rule}",
+  noteNth: "Nota {n}",
+  noteNew: "Nuova nota",
+  xlsKeepsOlePictures: "Questo .xls contiene {n} oggetto/i incorporato/i: al salvataggio, di ciascuno viene mantenuta solo l'immagine.",
 };
 
 const pl: Dict = {
@@ -5629,6 +5692,13 @@ const pl: Dict = {
   sheetDefaultName: "Arkusz{n}",
   importedHtmlNotice: "Ten plik jest eksportem strony internetowej, a nie prawdziwym skoroszytem Excela. Przy zapisie zostanie zapisany jako {format}.",
   importedXmlNotice: "Ten plik jest arkuszem XML programu Excel 2003. Przy zapisie zostanie zapisany jako {format}.",
+  oleObject: "Obiekt osadzony: {name}",
+  activeXForeign: "Formant ActiveX {name} ({clsid}): zachowany bez zmian, nie jest tu uruchamiany",
+  dataConnectionTip: "Dane zewnętrzne z {kind}, połączenie {name}: zachowane, nie są tu odświeżane",
+  dvRawRule: "Reguła poprawności zachowana w zapisanej postaci, nie jest tu sprawdzana: {rule}",
+  noteNth: "Notatka {n}",
+  noteNew: "Nowa notatka",
+  xlsKeepsOlePictures: "Ten plik .xls zawiera osadzone obiekty ({n}): przy zapisie z każdego zostaje tylko jego obraz.",
 };
 
 const ko: Dict = {
@@ -6190,6 +6260,13 @@ const ko: Dict = {
   sheetDefaultName: "Sheet{n}",
   importedHtmlNotice: "이 파일은 웹 페이지 내보내기 파일이며 실제 Excel 통합 문서가 아닙니다. 저장하면 {format} 형식으로 기록됩니다.",
   importedXmlNotice: "이 파일은 Excel 2003 XML 스프레드시트입니다. 저장하면 {format} 형식으로 기록됩니다.",
+  oleObject: "포함된 개체: {name}",
+  activeXForeign: "ActiveX 컨트롤 {name} ({clsid}): 그대로 유지되며 여기서는 실행되지 않음",
+  dataConnectionTip: "{kind}의 외부 데이터, 연결 {name}: 유지되며 여기서는 새로 고치지 않음",
+  dvRawRule: "유효성 검사 규칙이 작성된 그대로 유지되며 여기서는 검사하지 않음: {rule}",
+  noteNth: "메모 {n}",
+  noteNew: "새 메모",
+  xlsKeepsOlePictures: "이 .xls에는 포함된 개체가 {n}개 있습니다. 저장하면 각 개체는 그림으로만 유지됩니다.",
 };
 
 const tr: Dict = {
@@ -6751,6 +6828,13 @@ const tr: Dict = {
   sheetDefaultName: "Sayfa{n}",
   importedHtmlNotice: "Bu dosya gerçek bir Excel çalışma kitabı değil, bir web sayfası dışa aktarımıdır. Kaydedildiğinde {format} olarak yazılır.",
   importedXmlNotice: "Bu dosya bir Excel 2003 XML elektronik tablosudur. Kaydedildiğinde {format} olarak yazılır.",
+  oleObject: "Gömülü nesne: {name}",
+  activeXForeign: "ActiveX denetimi {name} ({clsid}): olduğu gibi korunur, burada çalıştırılmaz",
+  dataConnectionTip: "{kind} kaynağından dış veri, bağlantı {name}: korunur, burada yenilenmez",
+  dvRawRule: "Doğrulama kuralı yazıldığı gibi korunur, burada denetlenmez: {rule}",
+  noteNth: "Not {n}",
+  noteNew: "Yeni not",
+  xlsKeepsOlePictures: "Bu .xls dosyasında {n} gömülü nesne var: kaydettiğinizde her biri yalnızca resmi olarak korunur.",
 };
 
 const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, he, ar, fa, "zh-TW": zhTW };

@@ -557,6 +557,13 @@ const he: Record<string, string> = {
   sheetDefaultName: "גיליון{n}",
   importedHtmlNotice: "קובץ זה הוא ייצוא של דף אינטרנט, לא חוברת עבודה אמיתית של Excel. שמירה תכתוב אותו כ-{format}.",
   importedXmlNotice: "קובץ זה הוא גיליון אלקטרוני מסוג Excel 2003 XML. שמירה תכתוב אותו כ-{format}.",
+  oleObject: "אובייקט מוטבע: {name}",
+  activeXForeign: "פקד ActiveX {name} ({clsid}): נשמר כפי שהוא, לא מופעל כאן",
+  dataConnectionTip: "נתונים חיצוניים מ-{kind}, חיבור {name}: נשמרים, לא מתרעננים כאן",
+  dvRawRule: "כלל אימות נשמר כפי שנכתב, לא נבדק כאן: {rule}",
+  noteNth: "הערה {n}",
+  noteNew: "הערה חדשה",
+  xlsKeepsOlePictures: "קובץ ‎.xls זה מכיל {n} אובייקטים מוטבעים: בשמירה, מכל אחד נשמרת רק התמונה שלו.",
 };
 
 export default he;

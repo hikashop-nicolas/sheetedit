@@ -557,6 +557,13 @@ const sr: Record<string, string> = {
   sheetDefaultName: "Лист{n}",
   importedHtmlNotice: "Ова датотека је извоз веб странице, а не права Excel радна свеска. Чување је уписује као {format}.",
   importedXmlNotice: "Ова датотека је Excel 2003 XML табела. Чување је уписује као {format}.",
+  oleObject: "Уграђени објекат: {name}",
+  activeXForeign: "ActiveX контрола {name} ({clsid}): чува се каква јесте, овде се не покреће",
+  dataConnectionTip: "Спољни подаци из {kind}, веза {name}: чувају се, овде се не освежавају",
+  dvRawRule: "Правило провере сачувано како је написано, овде се не проверава: {rule}",
+  noteNth: "Белешка {n}",
+  noteNew: "Нова белешка",
+  xlsKeepsOlePictures: "Овај .xls садржи уграђене објекте ({n}): при чувању од сваког остаје само његова слика.",
 };
 
 export default sr;

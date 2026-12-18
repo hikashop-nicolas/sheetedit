@@ -557,6 +557,13 @@ const bg: Record<string, string> = {
   sheetDefaultName: "Лист{n}",
   importedHtmlNotice: "Този файл е експорт на уеб страница, а не истинска работна книга на Excel. При запазване се записва като {format}.",
   importedXmlNotice: "Този файл е XML електронна таблица на Excel 2003. При запазване се записва като {format}.",
+  oleObject: "Вграден обект: {name}",
+  activeXForeign: "ActiveX контрола {name} ({clsid}): запазва се както е, не се изпълнява тук",
+  dataConnectionTip: "Външни данни от {kind}, връзка {name}: запазват се, не се опресняват тук",
+  dvRawRule: "Правило за проверка, запазено както е записано, не се проверява тук: {rule}",
+  noteNth: "Бележка {n}",
+  noteNew: "Нова бележка",
+  xlsKeepsOlePictures: "Този .xls съдържа вградени обекти ({n}): при записване от всеки се запазва само картината му.",
 };
 
 export default bg;

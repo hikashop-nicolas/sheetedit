@@ -1,5 +1,6 @@
 import { setupOverlayHosts } from "./overlay-hosts";
 import type { Sheet } from "../model";
+import { t as tr } from "../i18n";
 import type { ChartGeom } from "./chart-overlay";
 
 // A read-only overlay that outlines each pivot table / data-pilot output range on the grid and
@@ -32,9 +33,28 @@ export function setupPivotLayer(deps: PivotLayerDeps): { refresh(): void; teardo
     hosts.clear();
     const sheet = deps.getSheet();
     const pivots = (sheet?.pivotTables ?? []).filter((p) => p.targetRange);
-    hosts.setVisible(pivots.length > 0);
-    if (!pivots.length) return;
+    const conns = sheet?.dataConnections ?? [];
+    hosts.setVisible(pivots.length + conns.length > 0);
+    if (!pivots.length && !conns.length) return;
     const g = deps.geom();
+    // An external data range is framed the same way, so its cells read as fed from outside.
+    for (const c of conns) {
+      const r = c.range;
+      const x = g.xOfCol(r.c1), y = g.yOfRow(r.r1);
+      const box = document.createElement("div");
+      box.className = "sheetedit-pivotbox sheetedit-connbox";
+      box.style.left = `${x}px`;
+      box.style.top = `${y}px`;
+      box.style.width = `${Math.max(1, g.xOfCol(r.c2 + 1) - x)}px`;
+      box.style.height = `${Math.max(1, g.yOfRow(r.r2 + 1) - y)}px`;
+      const tag = document.createElement("div");
+      tag.className = "sheetedit-pivottag";
+      if (y < 16) { tag.style.transform = "none"; tag.style.borderRadius = "0 3px 3px 0"; }
+      tag.textContent = c.name;
+      tag.title = [tr("dataConnectionTip", { name: c.name, kind: c.kind ?? "?" }), c.description].filter(Boolean).join("\n");
+      box.appendChild(tag);
+      hosts.hostFor(r.r1).appendChild(box);
+    }
     for (const p of pivots) {
       const t = p.targetRange!;
       const x = g.xOfCol(t.c1);

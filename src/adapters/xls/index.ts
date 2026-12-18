@@ -27,6 +27,7 @@ export interface XlsSource {
   skippedSheets: string[];
   charts: number;
   chartDrawings: number;
+  oleObjects?: number;
   shapes: number;
   /** Form and ActiveX controls that are not kept (grouped ones, BIFF5 ones). */
   controls: number;
@@ -86,6 +87,7 @@ export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?:
     shapes: book.sheets.reduce((n, s) => n + s.shapes, 0),
     controls: lostControls + book.sheets.reduce((n, s) => n + (s.ctlDropped ?? 0), 0),
     chartDrawings: book.sheets.reduce((n, s) => n + s.chartDrawings, 0),
+    oleObjects: book.sheets.reduce((n, s) => n + (s.oleObjects ?? 0), 0),
     udfs: book.names.filter((n) => (n.func || !n.formula) && n.builtin == null && !n.name.startsWith("_xlfn.")).map((n) => n.name),
     encrypted: book.encrypted,
     ...(book.openPassword != null ? { openPassword: book.openPassword } : {}),
@@ -114,6 +116,7 @@ export function xlsSaveWarnings(wb: Workbook): { key: string; n?: number; names?
   if (x.controls) out.push({ key: "xlsDropsControls", n: x.controls });
   if (x.shapes) out.push({ key: "xlsDropsObjects", n: x.shapes });
   if (x.chartDrawings) out.push({ key: "xlsDropsChartDrawings", n: x.chartDrawings });
+  if (x.oleObjects) out.push({ key: "xlsKeepsOlePictures", n: x.oleObjects });
   if (x.skippedSheets.length) out.push({ key: "xlsDropsSheets", names: x.skippedSheets.join(", ") });
   let standIn = 0, errBars = false, combo = false;
   const xy = (k: string | undefined): boolean => k === "scatter" || k === "bubble";

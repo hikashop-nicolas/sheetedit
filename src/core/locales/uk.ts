@@ -557,6 +557,13 @@ const uk: Record<string, string> = {
   sheetDefaultName: "Аркуш{n}",
   importedHtmlNotice: "Цей файл є експортом вебсторінки, а не справжньою книгою Excel. Під час збереження його буде записано як {format}.",
   importedXmlNotice: "Цей файл є електронною таблицею Excel 2003 XML. Під час збереження його буде записано як {format}.",
+  oleObject: "Вбудований об'єкт: {name}",
+  activeXForeign: "Елемент ActiveX {name} ({clsid}): зберігається як є, тут не виконується",
+  dataConnectionTip: "Зовнішні дані з {kind}, підключення {name}: зберігаються, тут не оновлюються",
+  dvRawRule: "Правило перевірки зберігається як записано, тут не перевіряється: {rule}",
+  noteNth: "Примітка {n}",
+  noteNew: "Нова примітка",
+  xlsKeepsOlePictures: "Цей .xls містить вбудовані об'єкти ({n}): під час збереження від кожного залишається лише його зображення.",
 };
 
 export default uk;

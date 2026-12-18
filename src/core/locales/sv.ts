@@ -557,6 +557,13 @@ const sv: Record<string, string> = {
   sheetDefaultName: "Blad{n}",
   importedHtmlNotice: "Filen är en webbsidesexport, inte en riktig Excel-arbetsbok. Den sparas som {format}.",
   importedXmlNotice: "Filen är ett Excel 2003 XML-kalkylblad. Den sparas som {format}.",
+  oleObject: "Inbäddat objekt: {name}",
+  activeXForeign: "ActiveX-kontroll {name} ({clsid}): behålls som den är, körs inte här",
+  dataConnectionTip: "Externa data från {kind}, anslutning {name}: behålls, uppdateras inte här",
+  dvRawRule: "Valideringsregel behålls som den är skriven, kontrolleras inte här: {rule}",
+  noteNth: "Anteckning {n}",
+  noteNew: "Ny anteckning",
+  xlsKeepsOlePictures: "Den här .xls-filen innehåller {n} inbäddade objekt: när du sparar behålls vart och ett bara som sin bild.",
 };
 
 export default sv;

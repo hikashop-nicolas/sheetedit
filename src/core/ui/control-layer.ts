@@ -1,5 +1,6 @@
 import { setupOverlayHosts } from "./overlay-hosts";
 import { metafileFromDataUri, metafileToPng } from "../metafile";
+import { t } from "../i18n";
 import type { Sheet, SheetControl } from "../model";
 import type { ChartGeom } from "./chart-overlay";
 
@@ -237,6 +238,27 @@ export function setupControlLayer(deps: ControlLayerDeps): { refresh(): void; te
       deps.onChange([ctl, ...also]);
       fire();
     };
+    // A vendor ActiveX control: its snapshot if the file has one, else a frame naming it.
+    if (ctl.foreign) {
+      const ph = document.createElement("div");
+      ph.className = "sheetedit-ctrl-foreign";
+      const label = t("activeXForeign", { name: ctl.name, clsid: ctl.foreign.clsid });
+      ph.title = label;
+      ph.setAttribute("role", "img");
+      ph.setAttribute("aria-label", label);
+      if (ctl.foreign.picture) {
+        const img = document.createElement("img");
+        img.alt = "";
+        const meta = metafileFromDataUri(ctl.foreign.picture);
+        if (!meta) img.src = ctl.foreign.picture;
+        else void metafileToPng(meta.bytes, meta.kind).then((png) => { if (png) img.src = png; });
+        ph.appendChild(img);
+      }
+      const name = document.createElement("span");
+      name.textContent = ctl.name;
+      ph.appendChild(name);
+      return ph;
+    }
     switch (ctl.kind) {
       case "checkbox":
       case "radio": {

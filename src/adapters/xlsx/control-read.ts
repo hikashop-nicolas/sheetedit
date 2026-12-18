@@ -1,5 +1,6 @@
 import { parseXmlOpt, type ControlVisuals, type Sheet, type SheetControl, type Workbook } from "../../core/model";
 import { anchorOf, relMap, resolvePart } from "./chart-read";
+import { previewDataUri } from "../../core/preview";
 import { isParentControlBin, readParentControl } from "./activex-form";
 import { kindOfClsid, readActiveXStream, type ActiveXControl, type ActiveXKind } from "./activex-read";
 
@@ -48,8 +49,9 @@ const clientVal = (client: Element, local: string): string | undefined =>
   Array.from(client.children).find((e) => e.localName === local)?.textContent?.trim() || undefined;
 
 /** Everything the VML knows about a control shape, keyed by its shape id. */
-function readVml(files: Record<string, Uint8Array>, path: string): Map<string, { el: Element; client: Element; kind: SheetControl["kind"]; label?: string }> {
-  const out = new Map<string, { el: Element; client: Element; kind: SheetControl["kind"]; label?: string }>();
+type VmlShape = { el: Element; client: Element; kind: SheetControl["kind"]; label?: string; relid?: string };
+function readVml(files: Record<string, Uint8Array>, path: string): Map<string, VmlShape> {
+  const out = new Map<string, VmlShape>();
   const doc = files[path] ? parseXmlOpt(files[path]) : undefined;
   if (!doc) return out;
   for (const shape of Array.from(doc.getElementsByTagName("*"))) {
@@ -61,9 +63,17 @@ function readVml(files: Record<string, Uint8Array>, path: string): Map<string, {
     const raw = shape.getAttribute("id") ?? "";
     const id = (/_s(\d+)$/.exec(raw) ?? /(\d+)$/.exec(raw))?.[1];
     if (!id) continue;
-    out.set(id, { el: shape, client, kind: kindOf(client.getAttribute("ObjectType")), label: vmlLabel(shape) });
+    const img = Array.from(shape.children).find((e) => e.localName === "imagedata");
+    const relid = img ? Array.from(img.attributes).find((a) => a.localName === "relid")?.value : undefined;
+    out.set(id, { el: shape, client, kind: kindOf(client.getAttribute("ObjectType")), label: vmlLabel(shape), ...(relid ? { relid } : {}) });
   }
   return out;
+}
+
+/** The media part a VML shape's imagedata points at. */
+function vmlMedia(files: Record<string, Uint8Array>, vmlPath: string, relid: string): string | undefined {
+  const target = relMap(files, vmlPath.replace(/([^/]+)$/, "_rels/$1.rels")).byId.get(relid);
+  return target ? resolvePart(vmlPath.replace(/\/[^/]+$/, ""), target) : undefined;
 }
 
 /** Apply a `<formControlPr>` onto a control. */
@@ -183,6 +193,15 @@ export function readSheetControls(sheet: Sheet, files: Record<string, Uint8Array
     }
 
     const shape = shapeId ? vml.get(shapeId) : undefined;
+    // A vendor control's only face is the snapshot Excel stored for it: controlPr's image, else
+    // the VML shape's imagedata.
+    if (ctl.foreign) {
+      const prImg = prEl ? Array.from(prEl.attributes).find((a) => a.localName === "id" && a.prefix)?.value : undefined;
+      const media = prImg && rels.byId.has(prImg) ? resolvePart("xl/worksheets", rels.byId.get(prImg)!)
+        : shape?.relid && vmlPath ? vmlMedia(files, vmlPath, shape.relid) : undefined;
+      const picture = media ? previewDataUri(files[media]) : undefined;
+      if (picture) ctl.foreign.picture = picture;
+    }
     if (shape) {
       if (!propsDoc) ctl.kind = shape.kind;
       ctl.label ??= shape.label;
@@ -355,6 +374,9 @@ function applyActiveX(ctl: SheetControl, files: Record<string, Uint8Array>, xmlP
     return;
   }
   if (binPath && files[binPath]) applyActiveXBin(ctl, binPath, files[binPath]);
+  // Neither the class id nor the stream is Forms 2.0: a vendor's control, whose content OOXML
+  // leaves to "the corresponding object". It is kept as is and shown as what it is.
+  if (kind === "unknown" && !ctl.activeXBinPath) ctl.foreign = { clsid: clsid.replace(/[{}]/g, "").toUpperCase() };
 }
 
 /** Fill a control in from an ActiveX persisted stream (class id, then the control's data). */
