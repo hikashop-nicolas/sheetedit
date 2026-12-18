@@ -6158,12 +6158,12 @@ export function createSheetEditor(
    * click, tap or Tab): focus then lands nowhere and the next keystrokes are lost. Follow it.
    */
   const refocusAfter = (e?: FocusEvent): void => {
-    const next = e?.relatedTarget;
-    const rc = next instanceof HTMLInputElement ? next.closest("td")?.getAttribute("data-rc") : null;
-    if (!rc) return;
+    const next = e?.relatedTarget instanceof HTMLInputElement ? e.relatedTarget : null;
+    const rc = next?.closest("td")?.getAttribute("data-rc");
+    if (!next || !rc) return;
     const sheet = wb.sheets[active];
     setTimeout(() => {
-      if (next!.isConnected || wb.sheets[active] !== sheet) return;
+      if (next.isConnected || wb.sheets[active] !== sheet) return;
       const ae = document.activeElement;
       if (ae && ae !== document.body) return; // focus went somewhere on purpose
       inputAt(rc)?.focus({ preventScroll: true });
