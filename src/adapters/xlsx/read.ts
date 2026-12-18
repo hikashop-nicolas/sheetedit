@@ -577,15 +577,17 @@ function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext): void {
       if (rows > 0 || cols > 0) sheet.freeze = { rows, cols };
     } else if (state === "split" || state == null) {
       // A draggable split measures xSplit / ySplit in TWIPS (1/20 pt), not in line counts, so
-      // the boundary is the line the offset falls on. topLeftCell names it directly when
-      // present, which avoids re-deriving it from the widths.
+      // the boundary is the line the offset falls on. topLeftCell names it directly when the
+      // bottom-right pane is not scrolled; scrolled, it lies past the boundary, so take the nearer.
       const x = Number(pane.getAttribute("xSplit") || "0");
       const y = Number(pane.getAttribute("ySplit") || "0");
       if (x > 0 || y > 0) {
         const tl = pane.getAttribute("topLeftCell");
         const at = tl ? parseA1Ref(tl) : null;
-        const cols = at ? at.col - 1 : linesForTwips(x, (c) => (sheet.colWidths?.get(c) ?? sheet.defaultColWidth ?? DEFAULT_COL_PX));
-        const rows = at ? at.row - 1 : linesForTwips(y, (r) => (sheet.rowHeights?.get(r) ?? sheet.defaultRowHeight ?? DEFAULT_ROW_PX));
+        const byX = x > 0 ? linesForTwips(x, (c) => (sheet.colWidths?.get(c) ?? sheet.defaultColWidth ?? DEFAULT_COL_PX)) : 0;
+        const byY = y > 0 ? linesForTwips(y, (r) => (sheet.rowHeights?.get(r) ?? sheet.defaultRowHeight ?? DEFAULT_ROW_PX)) : 0;
+        const cols = at ? Math.min(at.col - 1, byX) : byX;
+        const rows = at ? Math.min(at.row - 1, byY) : byY;
         if (rows > 0 || cols > 0) { sheet.freeze = { rows: Math.max(0, rows), cols: Math.max(0, cols) }; sheet.paneSplit = true; }
       }
     }

@@ -39,6 +39,13 @@ describe("xlsx frozen panes", () => {
     expect(wb.sheets[0]!.freeze).toEqual({ rows: 3, cols: 2 });
   });
 
+  it("does not take a scrolled bottom pane's topLeftCell for the boundary", () => {
+    // A split 40px down and 80px across whose bottom-right pane was left scrolled to AQ1000:
+    // taking that for the boundary made a 999-row top pane that rendered the whole sheet.
+    const wb = readWorkbook(book(`<sheetViews><sheetView workbookViewId="0"><pane xSplit="1200" ySplit="600" topLeftCell="AQ1000" state="split"/></sheetView></sheetViews>${DATA}`));
+    expect(wb.sheets[0]!.freeze).toEqual({ rows: 2, cols: 1 });
+  });
+
   it("writes a split back in twips, not as line counts", () => {
     const wb = readWorkbook(book(DATA));
     Object.assign(wb.sheets[0]!, { freeze: { rows: 2, cols: 1 }, paneSplit: true, freezeDirty: true });
