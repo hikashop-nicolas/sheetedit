@@ -148,7 +148,7 @@ export function xlsSheetPx(s: XlsSheet): { colPx: (c: number) => number; rowPx: 
 }
 
 /** Convert the book into xlsx parts. */
-export function xlsBookToXlsx(book: XlsBook): Record<string, Uint8Array> {
+export function xlsBookToXlsx(book: XlsBook, opts: { releaseCells?: boolean } = {}): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const ct: string[] = [];
   const shared: string[] = [];
@@ -181,6 +181,7 @@ export function xlsBookToXlsx(book: XlsBook): Record<string, Uint8Array> {
       return id;
     };
     files[`xl/worksheets/sheet${si + 1}.xml`] = strToU8(sheetXml(sh, si));
+    if (opts.releaseCells) sh.cells = new Map(); // the part holds them now; drop the second copy
     sheetRels.push(rels);
     if (rels.length) files[`xl/worksheets/_rels/sheet${si + 1}.xml.rels`] = strToU8(HEAD + `<Relationships xmlns="${PKG}">${rels.join("")}</Relationships>`);
 
