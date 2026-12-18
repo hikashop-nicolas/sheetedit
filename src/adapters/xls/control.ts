@@ -87,6 +87,7 @@ export function readCtlObj(data: Uint8Array, decode: (rgce: Uint8Array) => strin
   const fm = (d: Uint8Array): string | undefined => { const r = fmlaRgce(d); return r.length ? decode(r) ?? undefined : undefined; };
   for (const { ft, data: d } of subs) {
     if (ft === 0x12 && d.length >= 2) out.checked = u16(d, 0);
+    else if (ft === 0x0a && d.length >= 2 && out.checked == null) out.checked = u16(d, 0); // ftCbls, when there is no ftCblsData
     else if (ft === 0x0c && d.length >= 16) out.sbs = { val: i16(d, 4), min: i16(d, 6), max: i16(d, 8), inc: u16(d, 10), page: u16(d, 12), horiz: u16(d, 14) !== 0 };
     else if (ft === 0x04) out.macro = fm(d);
     else if (ft === 0x0e || ft === 0x14) out.link = fm(d);
@@ -152,7 +153,7 @@ export const bareMacro = (m: string): string => m.replace(/^\[\d+\]!/, "").repla
 type Box = { l: number; t: number; r: number; b: number };
 
 /** Where a grouped shape sits on the sheet: its box mapped out through every enclosing group. */
-function groupedAnchor(node: DrawNode, groups: DrawNode[], s: XlsSheet): Anchor | undefined {
+export function groupedAnchor(node: DrawNode, groups: DrawNode[], s: XlsSheet): Anchor | undefined {
   const { colPx, rowPx } = xlsSheetPx(s);
   const sum = (n: number, size: (i: number) => number): number => { let v = 0; for (let i = 0; i < n; i++) v += size(i); return v; };
   const abs = (a: Anchor): Box => ({
