@@ -1,12 +1,14 @@
-// .xls Excel 4.0 macro sheets.
+// .xls Excel 4.0 macro sheets and Excel 5/95 VB module sheets.
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { createSheetEditor } from "../../core/editor";
 import { getCell } from "../../core/model";
 import { recalc } from "../../core/recalc";
 import { readWorkbook, setCellInput, writeWorkbook } from "../../core/workbook";
-import { readCfbStreams } from "./cfb";
+import { readCfbStreams, writeCfbStreams } from "./cfb";
 import { decodeFormula, type FormulaContext } from "./formula-read";
 import { compileFormula, type CompileEnv } from "./formula-write";
+import { xlsSaveWarnings } from "./index";
 import { writeXls } from "./write";
 
 const ctx: FormulaContext = { biff: 8, row: 0, col: 0, xti: () => null, tabs: () => null, name: () => "#NAME?", nameX: () => "#NAME?" };
@@ -87,5 +89,55 @@ describe("xls macro sheets", () => {
     expect(getCell(back.sheets[1]!, 1, 1)?.formula).toBe('ALERT("Hello",2)');
     expect(getCell(back.sheets[1]!, 2, 1)?.value).toBe("9");
     expect(getCell(back.sheets[0]!, 4, 1)?.value).toBe("edited");
+  });
+});
+
+const stubResizeObserver = (): void => {
+  const g = globalThis as unknown as { ResizeObserver?: unknown };
+  g.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+};
+
+describe("Excel 5/95 VB module sheets", () => {
+  const rec = (type: number, data: number[]): number[] => [type & 255, type >> 8, data.length & 255, data.length >> 8, ...data];
+  const f64 = (n: number): number[] => Array.from(new Uint8Array(new Float64Array([n]).buffer));
+  // A BIFF5 book: a worksheet and a module sheet, its VBA project as Excel 5 stored it (p-code only).
+  const book5 = (): Uint8Array => {
+    const bof = (dt: number) => rec(0x0809, [0, 5, dt, 0, 0, 0, 0, 0]);
+    const bound = (pos: number, type: number, name: string) => rec(0x0085, [pos & 255, pos >> 8, 0, 0, 0, type, name.length, ...[...name].map((c) => c.charCodeAt(0))]);
+    const sheet = [...bof(0x10), ...rec(0x0203, [0, 0, 0, 0, 0, 0, ...f64(4)]), ...rec(0x000a, [])];
+    const module = [...bof(0x06), ...rec(0x000a, [])];
+    const globalsLen = bof(5).length + bound(0, 0, "Data").length + bound(0, 6, "Module1").length + 4;
+    const globals = [...bof(5), ...bound(globalsLen, 0, "Data"), ...bound(globalsLen + sheet.length, 6, "Module1"), ...rec(0x000a, [])];
+    return writeCfbStreams([
+      { name: "Book", data: new Uint8Array([...globals, ...sheet, ...module]) },
+      { name: "_VBA_PROJECT/dir", data: new Uint8Array([0xcc, 0x61, 4, 0]) },
+    ]);
+  };
+
+  it("lists the modules in the macro viewer, with no grid tab, and warns they are left out on save", () => {
+    const wb = readWorkbook(book5());
+    expect(wb.sheets.map((s) => s.name)).toEqual(["Data"]);
+    expect(wb.vba?.modules.map((m) => m.name)).toEqual(["Module1"]);
+    expect(wb.vbaLegacy).toBe(true);
+    expect(xlsSaveWarnings(wb)).toContainEqual({ key: "xlsDropsSheets", names: "Module1" });
+    const back = readWorkbook(writeWorkbook(wb));
+    expect(getCell(back.sheets[0]!, 1, 1)?.value).toBe("4");
+  });
+
+  it("shows the module in the macro viewer as read-only, saying why there is no source", async () => {
+    stubResizeObserver();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const ed = createSheetEditor(host, book5(), { fileName: "old.xls" });
+    await new Promise((r) => setTimeout(r, 30));
+    host.querySelector<HTMLButtonElement>('button[aria-label="Macros"]')!.click();
+    const src = host.querySelector<HTMLTextAreaElement>(".sheetedit-vba-src")!;
+    expect(src.readOnly).toBe(true);
+    expect(host.querySelector(".sheetedit-vba-mod")?.textContent).toBe("Module1");
+    expect(host.textContent).toContain("Excel 5/95 module sheets keep only compiled code");
+    const save = [...host.querySelectorAll<HTMLButtonElement>(".sheetedit-vba-runs button")][0]!;
+    expect(save.disabled).toBe(true);
+    ed.destroy();
+    host.remove();
   });
 });

@@ -569,6 +569,7 @@ const sk: Record<string, string> = {
   xlsKeepsOlePictures: "Tento súbor .xls obsahuje vložené objekty ({n}): pri uložení sa z každého zachová len jeho obrázok.",
   noCellsSheet: "Tento hárok nemá žiadne bunky na úpravu.",
   macroSheetReadOnly: "Toto je hárok makier Excelu 4.0: zobrazuje sa len na čítanie a jeho vzorce sa nikdy nespúšťajú.",
+  vbaLegacyModule: "Hárky modulov Excelu 5/95 uchovávajú len skompilovaný kód, nie zdrojový text, preto tento modul tu nemožno zobraziť ani upraviť. Uloženie do .xls ho vynechá.",
 };
 
 export default sk;

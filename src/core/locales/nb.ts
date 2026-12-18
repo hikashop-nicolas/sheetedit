@@ -569,6 +569,7 @@ const nb: Record<string, string> = {
   xlsKeepsOlePictures: "Denne .xls-filen inneholder {n} innebygde objekter: når du lagrer, beholdes hvert av dem bare som bildet sitt.",
   noCellsSheet: "Dette arket har ingen celler å redigere.",
   macroSheetReadOnly: "Dette er et Excel 4.0-makroark: det vises skrivebeskyttet, og formlene kjøres aldri.",
+  vbaLegacyModule: "Modulark fra Excel 5/95 har bare kompilert kode, ikke kildeteksten, så denne modulen kan ikke vises eller redigeres her. Lagring som .xls utelater den.",
 };
 
 export default nb;

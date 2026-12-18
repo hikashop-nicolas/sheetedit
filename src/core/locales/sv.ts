@@ -569,6 +569,7 @@ const sv: Record<string, string> = {
   xlsKeepsOlePictures: "Den här .xls-filen innehåller {n} inbäddade objekt: när du sparar behålls vart och ett bara som sin bild.",
   noCellsSheet: "Det här bladet har inga celler att redigera.",
   macroSheetReadOnly: "Det här är ett makroblad från Excel 4.0: det visas skrivskyddat och dess formler körs aldrig.",
+  vbaLegacyModule: "Modulblad från Excel 5/95 innehåller bara kompilerad kod, ingen källtext, så modulen kan inte visas eller redigeras här. Att spara som .xls utelämnar den.",
 };
 
 export default sv;

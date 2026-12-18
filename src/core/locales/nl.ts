@@ -569,6 +569,7 @@ const nl: Record<string, string> = {
   xlsKeepsOlePictures: "Dit .xls-bestand bevat {n} ingesloten object(en): bij opslaan blijft van elk alleen de afbeelding bewaard.",
   noCellsSheet: "Dit blad heeft geen cellen om te bewerken.",
   macroSheetReadOnly: "Dit is een Excel 4.0-macroblad: het wordt alleen-lezen getoond en de formules worden nooit uitgevoerd.",
+  vbaLegacyModule: "Modulebladen van Excel 5/95 bevatten alleen gecompileerde code, geen brontekst, dus deze module kan hier niet worden getoond of bewerkt. Opslaan als .xls laat hem weg.",
 };
 
 export default nl;

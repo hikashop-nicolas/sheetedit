@@ -592,6 +592,7 @@ const en: Dict = {
   xlsKeepsOlePictures: "This .xls contains {n} embedded object(s): when you save, each one is kept as its picture only.",
   noCellsSheet: "This sheet has no cells to edit.",
   macroSheetReadOnly: "This is an Excel 4.0 macro sheet: it is shown read-only and its formulas are never run.",
+  vbaLegacyModule: "Excel 5/95 module sheets keep only compiled code, not the source text, so this module cannot be shown or edited here. Saving as .xls leaves it out.",
 };
 
 const fr: Dict = {
@@ -1165,6 +1166,7 @@ const fr: Dict = {
   xlsKeepsOlePictures: "Ce fichier .xls contient {n} objet(s) incorporé(s) : à l'enregistrement, chacun n'est conservé que sous forme d'image.",
   noCellsSheet: "Cette feuille n'a pas de cellules à modifier.",
   macroSheetReadOnly: "Ceci est une feuille macro Excel 4.0 : elle est affichée en lecture seule et ses formules ne sont jamais exécutées.",
+  vbaLegacyModule: "Les feuilles module d'Excel 5/95 ne conservent que le code compilé, pas le texte source : ce module ne peut pas être affiché ni modifié ici. L'enregistrement en .xls l'omet.",
 };
 
 const ja: Dict = {
@@ -1738,6 +1740,7 @@ const ja: Dict = {
   xlsKeepsOlePictures: "この .xls には埋め込みオブジェクトが {n} 個あります。保存すると、それぞれ画像としてのみ保持されます。",
   noCellsSheet: "このシートには編集できるセルがありません。",
   macroSheetReadOnly: "これは Excel 4.0 マクロシートです。読み取り専用で表示され、数式は一切実行されません。",
+  vbaLegacyModule: "Excel 5/95 のモジュールシートにはコンパイル済みのコードしかなく、ソースのテキストがないため、ここでは表示も編集もできません。.xls で保存すると含まれません。",
 };
 
 const es: Dict = {
@@ -2311,6 +2314,7 @@ const es: Dict = {
   xlsKeepsOlePictures: "Este .xls contiene {n} objeto(s) incrustado(s): al guardar, cada uno se conserva solo como su imagen.",
   noCellsSheet: "Esta hoja no tiene celdas que editar.",
   macroSheetReadOnly: "Esta es una hoja de macros de Excel 4.0: se muestra de solo lectura y sus fórmulas nunca se ejecutan.",
+  vbaLegacyModule: "Las hojas de módulo de Excel 5/95 solo guardan el código compilado, no el texto fuente, así que este módulo no se puede mostrar ni editar aquí. Al guardar como .xls se omite.",
 };
 
 const de: Dict = {
@@ -2884,6 +2888,7 @@ const de: Dict = {
   xlsKeepsOlePictures: "Diese .xls enthält {n} eingebettete(s) Objekt(e): Beim Speichern bleibt von jedem nur sein Bild erhalten.",
   noCellsSheet: "Dieses Blatt hat keine Zellen zum Bearbeiten.",
   macroSheetReadOnly: "Dies ist ein Excel 4.0-Makroblatt: Es wird schreibgeschützt angezeigt, und seine Formeln werden nie ausgeführt.",
+  vbaLegacyModule: "Modulblätter aus Excel 5/95 enthalten nur kompilierten Code, keinen Quelltext, daher kann dieses Modul hier weder angezeigt noch bearbeitet werden. Beim Speichern als .xls entfällt es.",
 };
 
 const pt: Dict = {
@@ -3457,6 +3462,7 @@ const pt: Dict = {
   xlsKeepsOlePictures: "Este .xls contém {n} objeto(s) incorporado(s): ao salvar, cada um é mantido apenas como sua imagem.",
   noCellsSheet: "Esta folha não tem células para editar.",
   macroSheetReadOnly: "Esta é uma folha de macros do Excel 4.0: é mostrada só de leitura e as suas fórmulas nunca são executadas.",
+  vbaLegacyModule: "As folhas de módulo do Excel 5/95 guardam apenas o código compilado, não o texto fonte, por isso este módulo não pode ser mostrado nem editado aqui. Ao guardar como .xls é omitido.",
 };
 
 const ru: Dict = {
@@ -4030,6 +4036,7 @@ const ru: Dict = {
   xlsKeepsOlePictures: "Этот .xls содержит внедрённые объекты ({n}): при сохранении от каждого остаётся только его изображение.",
   noCellsSheet: "На этом листе нет ячеек для редактирования.",
   macroSheetReadOnly: "Это лист макросов Excel 4.0: он показан только для чтения, а его формулы никогда не выполняются.",
+  vbaLegacyModule: "Листы модулей Excel 5/95 хранят только скомпилированный код, без исходного текста, поэтому этот модуль нельзя показать или изменить здесь. При сохранении в .xls он не сохраняется.",
 };
 
 const zh: Dict = {
@@ -4603,6 +4610,7 @@ const zh: Dict = {
   xlsKeepsOlePictures: "此 .xls 包含 {n} 个嵌入对象：保存时，每个对象仅保留其图片。",
   noCellsSheet: "此工作表没有可编辑的单元格。",
   macroSheetReadOnly: "这是 Excel 4.0 宏表：以只读方式显示，其中的公式永远不会运行。",
+  vbaLegacyModule: "Excel 5/95 模块表只保存编译后的代码，没有源代码文本，因此无法在此显示或编辑该模块。另存为 .xls 时会省略它。",
 };
 
 const it: Dict = {
@@ -5176,6 +5184,7 @@ const it: Dict = {
   xlsKeepsOlePictures: "Questo .xls contiene {n} oggetto/i incorporato/i: al salvataggio, di ciascuno viene mantenuta solo l'immagine.",
   noCellsSheet: "Questo foglio non ha celle da modificare.",
   macroSheetReadOnly: "Questo è un foglio macro di Excel 4.0: è mostrato in sola lettura e le sue formule non vengono mai eseguite.",
+  vbaLegacyModule: "I fogli modulo di Excel 5/95 conservano solo il codice compilato, non il testo sorgente, quindi questo modulo non può essere mostrato né modificato qui. Il salvataggio in .xls lo omette.",
 };
 
 const pl: Dict = {
@@ -5749,6 +5758,7 @@ const pl: Dict = {
   xlsKeepsOlePictures: "Ten plik .xls zawiera osadzone obiekty ({n}): przy zapisie z każdego zostaje tylko jego obraz.",
   noCellsSheet: "Ten arkusz nie ma komórek do edycji.",
   macroSheetReadOnly: "To jest arkusz makr programu Excel 4.0: jest wyświetlany tylko do odczytu, a jego formuły nigdy nie są uruchamiane.",
+  vbaLegacyModule: "Arkusze modułów programu Excel 5/95 przechowują tylko skompilowany kod, bez tekstu źródłowego, więc tego modułu nie można tu pokazać ani edytować. Zapis do .xls go pomija.",
 };
 
 const ko: Dict = {
@@ -6322,6 +6332,7 @@ const ko: Dict = {
   xlsKeepsOlePictures: "이 .xls에는 포함된 개체가 {n}개 있습니다. 저장하면 각 개체는 그림으로만 유지됩니다.",
   noCellsSheet: "이 시트에는 편집할 셀이 없습니다.",
   macroSheetReadOnly: "Excel 4.0 매크로 시트입니다. 읽기 전용으로 표시되며 수식은 절대 실행되지 않습니다.",
+  vbaLegacyModule: "Excel 5/95 모듈 시트에는 컴파일된 코드만 있고 소스 텍스트가 없으므로 이 모듈은 여기에서 표시하거나 편집할 수 없습니다. .xls로 저장하면 제외됩니다.",
 };
 
 const tr: Dict = {
@@ -6895,6 +6906,7 @@ const tr: Dict = {
   xlsKeepsOlePictures: "Bu .xls dosyasında {n} gömülü nesne var: kaydettiğinizde her biri yalnızca resmi olarak korunur.",
   noCellsSheet: "Bu sayfada düzenlenecek hücre yok.",
   macroSheetReadOnly: "Bu bir Excel 4.0 makro sayfasıdır: salt okunur gösterilir ve formülleri asla çalıştırılmaz.",
+  vbaLegacyModule: "Excel 5/95 modül sayfaları yalnızca derlenmiş kodu tutar, kaynak metni tutmaz; bu yüzden bu modül burada gösterilemez veya düzenlenemez. .xls olarak kaydetmek onu dışarıda bırakır.",
 };
 
 const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, he, ar, fa, "zh-TW": zhTW };

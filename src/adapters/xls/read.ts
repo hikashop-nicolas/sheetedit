@@ -292,6 +292,7 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
           continue;
         }
       }
+      if (b.type === 6) (book.modules ??= []).push(b.name);
       if (b.type !== 0 && b.type !== 1) { book.skippedSheets.push(b.name); continue; }
       // A damaged sheet is left out (and named in the warnings) while the others still open.
       if (b.pos <= 0 || b.pos >= stream.length) { damaged ??= `damaged .xls: sheet "${b.name}" points outside the stream`; book.skippedSheets.push(b.name); continue; }

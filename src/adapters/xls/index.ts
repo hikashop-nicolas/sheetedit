@@ -81,6 +81,11 @@ export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?:
     }
     if (controls.length) sheet.controls = controls;
   });
+  // Excel 5/95 module sheets: their project stores compiled code only, so the viewer lists them by name.
+  if (!wb.vba && book.modules?.length) {
+    wb.vba = { modules: book.modules.map((name) => ({ name, stream: "", kind: "standard" as const, source: "" })), codePage: book.codepage, locked: false };
+    wb.vbaLegacy = true;
+  }
   wb.xls = {
     biff: book.biff,
     palette: book.palette,

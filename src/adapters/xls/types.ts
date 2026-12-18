@@ -253,4 +253,6 @@ export interface XlsBook {
   vba?: { name: string; data: Uint8Array }[];
   /** The workbook's VBA code name (CODENAME in the globals). */
   codeName?: string;
+  /** Excel 5/95 VB module sheets (BOUNDSHEET dt 6), by name, in tab order. */
+  modules?: string[];
 }

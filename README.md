@@ -639,7 +639,8 @@ and the writer rebuilds a BIFF8 compound file from the model on save.
 - **Not kept on save**: the drawing objects, embedded charts and form controls of an Excel 5/95
   (BIFF5) file, whose pre-OfficeArt OBJ layout [MS-XLS] does not document, its chart sheets, and its
   VB module sheets, which BIFF8 has no sheet type for (Excel 97 turns them into a VBA project from a
-  storage no public specification covers); also any chart or drawing object whose records cannot
+  storage no public specification covers). Those modules are listed by name in the macro viewer,
+  without source: Excel 5/95 stores only their compiled code; also any chart or drawing object whose records cannot
   be read. The editor shows which of these the open file has, in a bar above the grid, and
   `editor.saveWarnings()` returns the same sentences, plus the closest-form notes above for what
   was edited, for a host to confirm before saving.

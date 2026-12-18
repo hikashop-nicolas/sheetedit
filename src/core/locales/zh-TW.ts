@@ -569,6 +569,7 @@ const zhTW: Record<string, string> = {
   xlsKeepsOlePictures: "此 .xls 包含 {n} 個內嵌物件：儲存時，每個物件僅保留其圖片。",
   noCellsSheet: "此工作表沒有可編輯的儲存格。",
   macroSheetReadOnly: "這是 Excel 4.0 巨集表：以唯讀方式顯示，其中的公式永遠不會執行。",
+  vbaLegacyModule: "Excel 5/95 模組表只保存編譯後的程式碼，沒有原始碼文字，因此無法在此顯示或編輯此模組。另存為 .xls 時會略過它。",
 };
 
 export default zhTW;

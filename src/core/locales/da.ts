@@ -569,6 +569,7 @@ const da: Record<string, string> = {
   xlsKeepsOlePictures: "Denne .xls-fil indeholder {n} indlejrede objekter: når du gemmer, bevares hvert kun som sit billede.",
   noCellsSheet: "Dette ark har ingen celler, der kan redigeres.",
   macroSheetReadOnly: "Dette er et Excel 4.0-makroark: det vises skrivebeskyttet, og dets formler køres aldrig.",
+  vbaLegacyModule: "Modulark fra Excel 5/95 indeholder kun kompileret kode, ikke kildeteksten, så dette modul kan ikke vises eller redigeres her. Gemning som .xls udelader det.",
 };
 
 export default da;

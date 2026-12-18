@@ -488,6 +488,8 @@ export interface Workbook {
   /** The VBA project, when the file carries one (.xlsm/.xlsb). Read-only: the source is shown so a
       user can see what a workbook does. The bin itself is preserved untouched on save. */
   vba?: import("./vba").VbaProject;
+  /** The modules are Excel 5/95 module sheets, whose files keep compiled code only: listed, no source. */
+  vbaLegacy?: boolean;
   /** Workbook-level protection (locked sheet set / window layout). */
   /** The workbook's Normal-style font family: the one cells fall back to. */
   defaultFontName?: string;

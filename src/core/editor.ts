@@ -2788,7 +2788,8 @@ export function createSheetEditor(
         for (const [j, b] of [...list.children].entries()) b.classList.toggle("is-current", j === i);
         // Naming the procedures is what makes a long module readable at a glance.
         const subs = subNames(mod.source);
-        note.textContent = subs.length ? `${t("vbaNote")}  ${t("vbaSubs")}: ${subs.join(", ")}` : t("vbaNote");
+        note.textContent = wb.vbaLegacy ? t("vbaLegacyModule") : subs.length ? `${t("vbaNote")}  ${t("vbaSubs")}: ${subs.join(", ")}` : t("vbaNote");
+        pre.readOnly = !!wb.vbaLegacy; // Excel 5/95 modules: no source to show or edit
         // Only the procedures that can run on their own get a button: a Sub needing arguments has
         // nothing to supply them, and a Function is not something a user "runs".
         status.textContent = "";
@@ -2800,6 +2801,7 @@ export function createSheetEditor(
         // A signed project cannot be rewritten without invalidating its signature, so say that
         // before the user has typed an edit rather than after they try to save it.
         if (signedProject) { save.disabled = true; save.title = t("vbaSigned"); }
+        else if (wb.vbaLegacy) { save.disabled = true; save.title = t("vbaLegacyModule"); }
         save.addEventListener("click", () => {
           const target = project.modules[current]!;
           const res = editModuleSource(wb, target.name, pre.value);

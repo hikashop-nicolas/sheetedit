@@ -569,6 +569,7 @@ const hr: Record<string, string> = {
   xlsKeepsOlePictures: "Ova .xls datoteka sadrži ugrađene objekte ({n}): pri spremanju od svakog ostaje samo njegova slika.",
   noCellsSheet: "Ovaj list nema ćelija za uređivanje.",
   macroSheetReadOnly: "Ovo je list makronaredbi programa Excel 4.0: prikazan je samo za čitanje i njegove se formule nikad ne pokreću.",
+  vbaLegacyModule: "Listovi modula programa Excel 5/95 čuvaju samo prevedeni kod, ne izvorni tekst, pa se ovaj modul ovdje ne može prikazati ni urediti. Spremanje kao .xls ga izostavlja.",
 };
 
 export default hr;
