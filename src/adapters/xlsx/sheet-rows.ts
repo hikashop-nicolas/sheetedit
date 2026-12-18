@@ -59,7 +59,7 @@ const pending = new WeakMap<Sheet, PendingRows>();
 const LT = 60, GT = 62, SLASH = 47, EQ = 61, DQ = 34, SQ = 39, AMP = 38, BANG = 33, QM = 63, COLON = 58;
 const N_OTHER = 0, N_ROW = 1, N_C = 2, N_F = 3, N_V = 4, N_IS = 5;
 const isWs = (c: number): boolean => c === 32 || c === 9 || c === 10 || c === 13;
-const utf8 = new TextDecoder();
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true }); // a value may start with U+FEFF
 
 function indexOfSeq(b: Uint8Array, seq: number[], from: number, to: number): number {
   const first = seq[0]!;

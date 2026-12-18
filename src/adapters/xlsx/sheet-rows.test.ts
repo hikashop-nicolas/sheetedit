@@ -91,4 +91,9 @@ describe("worksheet rows read without a DOM", () => {
     expect([1, 2, 3, 4].map((c) => getCell(s, 1, c)?.value)).toEqual(["a&b", "Bold plain", " x\r ", ""]);
     expect(getCell(s, 1, 2)?.richRuns?.map((r) => [r.text, !!r.bold])).toEqual([["Bold", true], [" plain", false]]);
   });
+
+  it("keeps a byte order mark that starts a value", () => {
+    const s = readWorkbook(book(`<row r="1"><c r="A1" t="str"><v>\ufeffabc</v></c><c r="B1" t="s"><v>0</v></c></row>`, `<si><t>\ufeffdef</t></si>`)).sheets[0]!;
+    expect([getCell(s, 1, 1)?.value, getCell(s, 1, 2)?.value]).toEqual(["\ufeffabc", "\ufeffdef"]);
+  });
 });
