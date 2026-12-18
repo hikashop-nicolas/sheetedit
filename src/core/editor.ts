@@ -1068,16 +1068,27 @@ export function createSheetEditor(
         setSel(fixed.r, fixed.c, cell.r, cell.c);
       };
       const auto = edgeScroller(to);
+      // The grip's finger-sized target reaches into the neighbouring cells: a tap there (no drag)
+      // is meant for the cell under the finger, not for the grip.
+      const x0 = e.clientX, y0 = e.clientY;
+      let moved = false;
       const onMove = (ev: PointerEvent): void => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+        moved = true;
         auto.at(ev.clientX, ev.clientY);
         to(ev.clientX, ev.clientY);
       };
-      const onUp = (): void => {
+      const onUp = (ev: PointerEvent): void => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
         auto.stop();
         gripDrag = false;
+        const tapped = !moved && ev.type === "pointerup" ? cellAtPoint(ev.clientX, ev.clientY) : null;
+        if (tapped && sel && (tapped.r < sel.r1 || tapped.r > sel.r2 || tapped.c < sel.c1 || tapped.c > sel.c2)) {
+          focusCell(tapped.r, tapped.c);
+          return;
+        }
         justDragged = true;
         setTimeout(() => (justDragged = false), 350);
         showTouchBar();
@@ -1248,7 +1259,9 @@ export function createSheetEditor(
   const cellAtPoint = (x: number, y: number): { r: number; c: number } | null => {
     // Look through what floats over the cells (the format bar, grips, pictures) to the cell itself.
     const stack = document.elementsFromPoint?.(x, y) ?? [document.elementFromPoint(x, y)];
-    const td = stack.map((el) => el?.closest?.("td[data-rc]") as HTMLElement | null).find((c) => c && wrap.contains(c)) ?? null;
+    // A grip sits inside its corner cell's td, so it would answer for that cell: look past it.
+    const td = stack.filter((el) => !el?.closest?.(".sheetedit-grip"))
+      .map((el) => el?.closest?.("td[data-rc]") as HTMLElement | null).find((c) => c && wrap.contains(c)) ?? null;
     const rc = td?.dataset.rc;
     if (!rc) return null;
     const [r, c] = rc.split(":").map(Number);
@@ -5234,10 +5247,11 @@ export function createSheetEditor(
         beginEditing(r, c); // the text is changing: the input, not the overlay, is what the cell shows
       });
       let cancelEdit = false;
-      const commit = () => {
+      const commit = (e?: FocusEvent) => {
         // A re-render may have replaced this input while it was focused; a late blur
         // on the stale element must not commit its outdated value.
         if (cur.inputs.get(ki) !== input) return;
+        refocusAfter(e);
         if (barGrab) return; // focus is moving into the formula bar: the edit continues there
         endEditing();
         if (cancelEdit) {
@@ -6145,9 +6159,79 @@ export function createSheetEditor(
     p.scrollEl.addEventListener("pointerdown", () => { lastPane = p; }, true);
   }
 
+  /**
+   * Committing on blur can re-render the grid, which detaches the cell the focus is moving to (a
+   * click, tap or Tab): focus then lands nowhere and the next keystrokes are lost. Follow it.
+   */
+  const refocusAfter = (e?: FocusEvent): void => {
+    const next = e?.relatedTarget instanceof HTMLInputElement ? e.relatedTarget : null;
+    const rc = next?.closest("td")?.getAttribute("data-rc");
+    if (!next || !rc) return;
+    const sheet = wb.sheets[active];
+    setTimeout(() => {
+      if (next.isConnected || wb.sheets[active] !== sheet) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body) return; // focus went somewhere on purpose
+      inputAt(rc)?.focus({ preventScroll: true });
+    });
+  };
+  /** The grid cell being typed into, with its text and caret (a rebuild would lose them). */
+  const pendingCell = (): { sheet: Sheet; r: number; c: number; val: string; ss: number | null; se: number | null } | null => {
+    const ae = document.activeElement;
+    if (!(ae instanceof HTMLInputElement) || !panes.some((p) => p.scrollEl.contains(ae))) return null;
+    const rc = ae.closest("td")?.getAttribute("data-rc");
+    if (!rc) return null;
+    const [r, c] = rc.split(":").map(Number);
+    if (!isEditing(r!, c!)) return null; // only selected: an undo or a sort may have changed it
+    return { sheet: wb.sheets[active]!, r: r!, c: c!, val: ae.value, ss: ae.selectionStart, se: ae.selectionEnd };
+  };
+  const restorePending = (pin: NonNullable<ReturnType<typeof pendingCell>>): void => {
+    const inp = inputAt(key(pin.r, pin.c));
+    if (!inp) {
+      // Out of the new window: commit what was typed rather than drop it.
+      if (isEditing(pin.r, pin.c) && pin.val !== rawOf(pin.r, pin.c)) setTimeout(() => { if (wb.sheets[active] === pin.sheet) commitValue(pin.r, pin.c, fromTyped(pin.val)); });
+      endEditing();
+      return;
+    }
+    if (document.activeElement === inp) return;
+    skipFocusValue = true;
+    inp.focus({ preventScroll: true });
+    skipFocusValue = false;
+    inp.value = pin.val;
+    fxbar.setValue(pin.val);
+    try { inp.setSelectionRange(pin.ss, pin.se); } catch { /* selection restore is best-effort */ }
+  };
+  /** The text being typed into a cell (or the formula bar) that has not been committed yet. */
+  const uncommitted = (): { r: number; c: number; val: string } | null => {
+    if (!editCell) return null;
+    const { r, c } = editCell;
+    const ae = document.activeElement;
+    const inp = inputAt(key(r, c));
+    const val = ae === fxbar.input ? fxbar.input.value : ae === inp && inp ? inp.value : null;
+    if (val == null) return null;
+    const before = rawOf(r, c);
+    return val === before || val === singleLine(before) ? null : { r, c, val };
+  };
+  /** Commits a pending edit so a save includes it; the cell stays in edit with its text and caret. */
+  const flushEdit = (): void => {
+    const p = uncommitted();
+    if (!p) return;
+    const ae = document.activeElement as HTMLInputElement;
+    const [ss, se] = [ae.selectionStart, ae.selectionEnd];
+    commitValue(p.r, p.c, fromTyped(p.val));
+    const inp = inputAt(key(p.r, p.c));
+    if (inp) inp.value = p.val; // refreshDisplays put the formatted value back
+    if (document.activeElement === inp || document.activeElement === fxbar.input) {
+      fxbar.setValue(p.val);
+      try { (document.activeElement as HTMLInputElement).setSelectionRange(ss, se); } catch { /* best-effort */ }
+    }
+    beginEditing(p.r, p.c);
+  };
   const renderGrid = () => {
     const sheet = wb.sheets[active];
     if (!sheet) return;
+    // Clearing the grid drops the focused input: keep the cell being typed into, text and caret.
+    const pin = pendingCell();
     for (const p of panes) { p.inputs = new Map(); p.tds = new Map(); }
     // A sheet laid out as a document turns its gridlines off; only the borders it draws itself stay.
     wrap.classList.toggle("sheetedit-nogrid", !!sheet.hideGridLines);
@@ -6233,6 +6317,7 @@ export function createSheetEditor(
       p.scrollEl.scrollLeft = x;
     }
     cur = mainPane;
+    if (pin && pin.sheet === sheet) restorePending(pin);
     if (panes.length > 1) fitSplitSizes(); // the lines exist now, so the boundaries can be measured
     chartLayer.refresh();
     imageLayer.refresh();
@@ -6492,7 +6577,7 @@ export function createSheetEditor(
 
   return {
     isDirty() {
-      return dirty;
+      return dirty || !!uncommitted();
     },
     markClean() {
       dirty = false;
@@ -7004,11 +7089,13 @@ export function createSheetEditor(
       renderGrid();
     },
     getText() {
+      flushEdit();
       // No recalc needed: the model is recalculated after every edit, and CSV
       // stores formula text, never computed results.
       return wb.kind === "csv" ? writeCsv(wb) : null;
     },
     async getBytes() {
+      flushEdit(); // a host saving mid-edit (autosave, app switch) keeps what is typed
       // An imported export is never handed back as it came: it is saved in its save format.
       return dirty || wb.importedFrom ? writeWorkbookAsync(wb) : original.slice();
     },
