@@ -667,7 +667,7 @@ describe("a caption written into a workbook", () => {
     wb.files[ctl.activeXBinPath!] = out;
     const re = readWorkbook(writeWorkbook(wb));
     expect(re.sheets[0].controls![0]!.label).toBe("Run report");
-  });
+  }, 30_000); // cold-imports the whole library
 });
 
 // A TabStrip is not a container: it holds tabs, not controls, so it persists as a flat stream of
