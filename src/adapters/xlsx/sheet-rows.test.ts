@@ -14,12 +14,13 @@ const CT = `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content
 const X14AC = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac";
 const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
-function book(sheetData: string): Uint8Array {
+function book(sheetData: string, sst?: string): Uint8Array {
   const parts: Record<string, string> = {
+    ...(sst ? { "xl/sharedStrings.xml": `<?xml version="1.0" encoding="UTF-8"?>\n<sst xmlns="${SS}" count="4">${sst}</sst>` } : {}),
     "[Content_Types].xml": CT,
     "_rels/.rels": `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `<workbook xmlns="${SS}" xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
     "xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${SS}" xmlns:r="${R}" xmlns:mc="${MC}" mc:Ignorable="x14ac" xmlns:x14ac="${X14AC}"><dimension ref="A1:B3"/><sheetData>${sheetData}</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`,
   };
   return zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, strToU8(v)])));
@@ -81,5 +82,13 @@ describe("worksheet rows read without a DOM", () => {
     expect(getCell(s, 3, 1)?.value).toBe("2");
     expect(getCell(s, 4, 1)?.value).toBe(" pad ");
     expect(getCell(s, 1, 2)?.formula).toBe("A1*2");
+  });
+
+  it("reads plain and rich shared strings without parsing the whole part", () => {
+    const sst = `<si><t>a&amp;b</t></si><si><r><rPr><b/></rPr><t>Bold</t></r><r><t xml:space="preserve"> plain</t></r></si><si><t xml:space="preserve"> x_x000D_ </t></si><si/>`;
+    const cells = [0, 1, 2, 3].map((i) => `<c r="${"ABCD"[i]}1" t="s"><v>${i}</v></c>`).join("");
+    const s = readWorkbook(book(`<row r="1">${cells}</row>`, sst)).sheets[0]!;
+    expect([1, 2, 3, 4].map((c) => getCell(s, 1, c)?.value)).toEqual(["a&b", "Bold plain", " x\r ", ""]);
+    expect(getCell(s, 1, 2)?.richRuns?.map((r) => [r.text, !!r.bold])).toEqual([["Bold", true], [" plain", false]]);
   });
 });

@@ -16,8 +16,8 @@ import type { ThemeColorRef } from "../../core/theme";
 import { readXlsxTheme } from "./theme-read";
 import { readSheetControls } from "./control-read";
 import { deferSheet } from "../../core/lazy-sheet";
-import { deferRows, ScanFallback, scanSheetData, sheetDataSpan, type RawCell, type RawRow } from "./sheet-rows";
-import { strFromU8 } from "fflate";
+import { deferRows, ScanFallback, scanSharedStrings, scanSheetData, sheetDataSpan, type RawCell, type RawRow } from "./sheet-rows";
+import { strFromU8, strToU8 } from "fflate";
 import { readVbaProject, vbaPartOf } from "../../core/vba";
 import { readSheetPrintNames, readXlsxPrintSetup } from "./print-read";
 
@@ -125,6 +125,18 @@ export function parseRichString(el: Element): RichString {
 
 export function readSharedStrings(file: Uint8Array | undefined): RichString[] {
   if (!file) return [];
+  const items = scanSharedStrings(file);
+  if (items) {
+    // Rich items are parsed together in one small document of just them.
+    const rich = items.filter((x): x is { xml: string } => typeof x !== "string");
+    const ns = /<sst\b[^>]*>/.exec(strFromU8(file.subarray(0, 4096)))?.[0].match(/\sxmlns(?::\w+)?\s*=\s*("[^"]*"|'[^']*')/g)?.join("") ?? "";
+    const doc = rich.length ? parseXmlOpt(strToU8(`<sst${ns}>${rich.map((x) => x.xml).join("")}</sst>`)) : undefined;
+    if (!rich.length || doc) {
+      const parsed = doc ? Array.from(doc.getElementsByTagName("si")).map(parseRichString) : [];
+      let k = 0;
+      if (parsed.length === rich.length) return items.map((x) => (typeof x === "string" ? { text: decodeXstring(x) } : parsed[k++]!));
+    }
+  }
   const doc = parseXmlOpt(file);
   if (!doc) return [];
   return Array.from(doc.getElementsByTagName("si")).map(parseRichString);

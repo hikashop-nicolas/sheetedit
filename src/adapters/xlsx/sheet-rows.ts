@@ -486,3 +486,48 @@ export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => strin
   for (const x of pieces) { out.set(x, off); off += x.length; }
   return out;
 }
+
+const SI_OPEN = bytesOf("<si");
+const SI_CLOSE = bytesOf("</si>");
+const T_OPEN = bytesOf("<t");
+const T_END = bytesOf("</t></si>");
+
+/**
+ * The items of a sharedStrings part without a DOM: a plain <t> item as its text, anything richer
+ * (runs, phonetics) as its raw <si> markup for the caller to parse. Null for an unusual part.
+ */
+export function scanSharedStrings(b: Uint8Array): (string | { xml: string })[] | null {
+  const root = indexOfSeq(b, bytesOf("<sst"), 0, b.length);
+  if (root < 0 || (b[root + 4] !== GT && !isWs(b[root + 4]!))) return null;
+  const out: (string | { xml: string })[] = [];
+  let i = root;
+  for (;;) {
+    const s = indexOfSeq(b, SI_OPEN, i, b.length);
+    if (s < 0) break;
+    const after = b[s + 3]!;
+    if (after !== GT && after !== SLASH && !isWs(after)) { i = s + 3; continue; } // not <si>
+    const gt = b.indexOf(GT, s);
+    if (gt < 0) return null;
+    if (b[gt - 1] === SLASH) { out.push(""); i = gt + 1; continue; }
+    const e = indexOfSeq(b, SI_CLOSE, gt + 1, b.length);
+    if (e < 0) return null;
+    const end = e + SI_CLOSE.length;
+    i = end;
+    // <si><t>text</t></si> or <si><t xml:space="preserve">text</t></si>
+    let j = gt + 1;
+    if (b[j] === LT && b[j + 1] === T_OPEN[1] && (b[j + 2] === GT || isWs(b[j + 2]!))) {
+      const tgt = b.indexOf(GT, j);
+      const head = String.fromCharCode.apply(null, b.subarray(j, tgt + 1) as unknown as number[]);
+      if (b[tgt - 1] !== SLASH && /^<t(?:\s+xml:space\s*=\s*["']preserve["'])?\s*>$/.test(head)) {
+        j = tgt + 1;
+        const lt = b.indexOf(LT, j);
+        if (lt >= 0 && lt + T_END.length === end && indexOfSeq(b, T_END, lt, end) === lt) {
+          out.push(text(b, j, lt));
+          continue;
+        }
+      }
+    }
+    out.push({ xml: utf8.decode(b.subarray(s, end)) });
+  }
+  return out;
+}
