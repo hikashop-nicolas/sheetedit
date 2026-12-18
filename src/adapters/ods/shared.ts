@@ -98,6 +98,8 @@ function odfRefToA1(inner: string): string {
 /** ODF formula (`of:=[.A1]+[.B1]`) -> A1 (`A1+B1`). */
 export function odfToA1(odf: string): string {
   let core = odf.replace(/^of:=/, "").replace(/^=/, "");
+  // "!" between references is ODF's intersection operator; A1 writes it as a space.
+  core = replaceOutsideStrings(core, (chunk) => chunk.replace(/\[[^\]]*\]|#[^\s!?;()[\]"',]*[!?]?|!/g, (m) => (m === "!" ? " " : m)));
   core = core.replace(/\[([^\]]*)\]/g, (_, inner: string) => odfRefToA1(inner));
   return replaceOutsideStrings(core, (chunk) => chunk.replace(/;/g, ","));
 }
@@ -132,7 +134,8 @@ export function a1ToOdf(a1: string): string {
     out += plain(a1.slice(at, p.start)) + prefixedToOdf(p);
     at = p.end;
   }
-  return "of:=" + excelNamesToOdf(out + plain(a1.slice(at)));
+  // A space between two references is the intersection, which ODF spells "!".
+  return "of:=" + replaceOutsideStrings(excelNamesToOdf(out + plain(a1.slice(at))), (chunk) => chunk.replace(/\]\s+\[/g, "]!["));
 }
 
 /** A cell's own paragraphs: not those of its notes or of a frame (text box, object) it anchors. */

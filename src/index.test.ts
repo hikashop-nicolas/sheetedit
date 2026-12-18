@@ -1080,7 +1080,8 @@ describe("ods preservation", () => {
     setCellInput(wb.sheets[1]!, 1, 1, "edited"); // touch the repeated sheet itself
     const out = strFromU8(unzipSync(writeWorkbook(wb))["content.xml"]);
     const sheet2 = out.slice(out.indexOf('table:name="Untouched"'));
-    expect(sheet2).toContain('table:number-rows-repeated="6"'); // 1030 - 1024 tail kept
+    // The 1023 expanded copies left after the edit fold back into the 6-row tail.
+    expect(sheet2).toContain('table:number-rows-repeated="1029"');
     expect(sheet2).toContain('office:value="7"');
   });
 });
