@@ -475,7 +475,12 @@ interface SheetContext {
 
 /** Fill a sheet from its worksheet part: the rows by a byte scan, the rest of the part as a DOM. */
 function loadXlsxSheetPart(sheet: Sheet, bytes: Uint8Array, ctx: SheetContext): void {
-  const span = sheetDataSpan(bytes);
+  // The root tag: its prefix (the Open XML SDK writes x:worksheet) and namespace declarations.
+  const head = strFromU8(bytes.subarray(0, Math.min(bytes.length, 16384))).replace(/<\?[^]*?\?>|<!--[^]*?-->/g, (m) => " ".repeat(m.length));
+  const root = /<([A-Za-z_][\w.-]*)(?::([A-Za-z_][\w.-]*))?\b[^>]*>/.exec(head);
+  const prefix = root?.[2] ? root[1]! : "";
+  const decls = root?.[0].match(/\sxmlns(?::[\w.-]+)?\s*=\s*("[^"]*"|'[^']*')/g)?.join("") ?? "";
+  const span = root && (!prefix || root[2] === "worksheet") ? sheetDataSpan(bytes, prefix) : null;
   if (span) {
     const rows: ScannedRows = { attrs: [], r: [], start: [], end: [], implicit: [] };
     const acc = sharedFormulas();
@@ -486,7 +491,7 @@ function loadXlsxSheetPart(sheet: Sheet, bytes: Uint8Array, ctx: SheetContext): 
         rows.start.push(start);
         rows.end.push(end);
         if (row.implicit) rows.implicit.push(row.r);
-      }, (raw) => addCell(sheet, raw, raw.hasIs ? inlineRich(raw.isXml, SS_NS) : undefined, undefined, ctx.shared, ctx.styles, acc));
+      }, (raw) => addCell(sheet, raw, raw.hasIs ? inlineRich(raw.isXml, decls) : undefined, undefined, ctx.shared, ctx.styles, acc), prefix);
     } catch (e) {
       if (!(e instanceof ScanFallback)) throw e;
       sheet.cells = new Map();
@@ -494,8 +499,20 @@ function loadXlsxSheetPart(sheet: Sheet, bytes: Uint8Array, ctx: SheetContext): 
       loadXlsxSheet(sheet, parseXml(bytes), ctx);
       return;
     }
-    acc.resolve();
     const doc = parseXmlText(strFromU8(bytes.subarray(0, span.inner)) + strFromU8(bytes.subarray(span.close)));
+    if (prefix) {
+      // A prefixed root the DOM reader could not strip reads as before; one it did keeps
+      // declaring the prefix, which the rows still use when copied back.
+      if (doc.documentElement.prefix) {
+        sheet.cells = new Map();
+        sheet.maxRow = sheet.maxCol = 0;
+        loadXlsxSheet(sheet, parseXml(bytes), ctx);
+        return;
+      }
+      const uri = new RegExp(`\\sxmlns:${prefix}\\s*=\\s*["']([^"']*)["']`).exec(root![0])?.[1] ?? SS_NS;
+      doc.documentElement.setAttributeNS("http://www.w3.org/2000/xmlns/", `xmlns:${prefix}`, uri);
+    }
+    acc.resolve();
     loadXlsxSheet(sheet, doc, ctx, rows);
     deferRows(sheet, bytes, rows, doc.documentElement);
     return;
@@ -705,7 +722,7 @@ function readHyperlinks(sheet: Sheet, doc: Document, files: Record<string, Uint8
   const links = doc.getElementsByTagName("hyperlink");
   if (!links.length) return;
   const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc = files[relsPath] ? parseXmlOpt(files[relsPath]) : undefined;
   const url = new Map<string, string>();
   if (relsDoc)
@@ -787,7 +804,7 @@ function readDataValidations(sheet: Sheet, doc: Document): void {
     cell. Both parts are referenced from the sheet's rels; threaded-comment authors resolve
     through xl/persons/*.xml. The comment parts round-trip untouched; this only reads them. */
 function readComments(sheet: Sheet, files: Record<string, Uint8Array>, path: string): void {
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc = files[relsPath] ? parseXmlOpt(files[relsPath]) : undefined;
   if (!relsDoc) return;
   const resolve = (tgt: string): string => {
@@ -906,11 +923,13 @@ function sharedFormulas(): { masters: Map<string, { row: number; col: number; fo
 const plainInline = /^<is>(?:<t>([^<&]*)<\/t>|<t xml:space="preserve">([^<&]*)<\/t>)<\/is>$/;
 
 /** An inline string from its raw <is> markup: plain text directly, anything richer through a DOM. */
-function inlineRich(xml: string, ns: string): RichString {
+function inlineRich(xml: string, decls: string): RichString {
   const m = plainInline.exec(xml);
   if (m) return { text: decodeXstring((m[1] ?? m[2] ?? "").replace(/\r\n?/g, "\n")) };
-  const doc = new DOMParser().parseFromString(xml.replace(/^<is\b/, `<is xmlns="${ns}"`), "application/xml");
-  return doc.getElementsByTagName("parsererror").length ? { text: "" } : parseRichString(doc.documentElement);
+  // Wrapped in an element declaring the worksheet's namespaces, so its prefixes resolve.
+  const doc = new DOMParser().parseFromString(`<w${decls}>${xml}</w>`, "application/xml");
+  const el = doc.documentElement.firstElementChild;
+  return doc.getElementsByTagName("parsererror").length || !el ? { text: "" } : parseRichString(el);
 }
 
 /** One cell of the model from what its <c> holds. */
@@ -969,22 +988,13 @@ function addCell(
     kind = value === "" ? "blank" : "n";
   }
 
-  const cell: Cell = {
-    row,
-    col,
-    value,
-    kind,
-    formula,
-    // A formula with no <v> at all shipped without a result. An empty <v> is a result only on
-    // a string cell (t="str"), which is what IF(x="","",...) computes to and must be kept; on a
-    // number cell it is an empty placeholder, as openpyxl writes for every formula.
-    ...(formula && ((!raw.hasV && !raw.hasIs) || (raw.hasV && vText === "" && (t == null || t === "" || t === "n")))
-      ? { uncomputed: true } : {}),
-    ...(el ? { el } : {}),
-    style: raw.s ?? undefined,
-    phonetic,
-    richRuns,
-  };
+  // Every field set below is declared up front, so a cell stays one compact object.
+  const cell: Cell = { row, col, value, kind, formula, style: raw.s ?? undefined, phonetic, richRuns, numFmt: undefined, display: undefined, cellStyle: undefined };
+  // A formula with no <v> at all shipped without a result. An empty <v> is a result only on
+  // a string cell (t="str"), which is what IF(x="","",...) computes to and must be kept; on a
+  // number cell it is an empty placeholder, as openpyxl writes for every formula.
+  if (formula && ((!raw.hasV && !raw.hasIs) || (raw.hasV && vText === "" && (t == null || t === "" || t === "n")))) cell.uncomputed = true;
+  if (el) cell.el = el;
   // Legacy array formula: the top-left cell carries <f t="array" ref="A1:C3">.
   if (raw.fT === "array") cell.arrayRef = raw.fRef ?? undefined;
   // Excel marks a dynamic-array formula with cell metadata (cm); one without it is read the old way.

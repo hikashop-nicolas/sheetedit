@@ -114,14 +114,15 @@ function text(b: Uint8Array, s: number, e: number): string {
 }
 
 /** Where the rows of a worksheet part sit: the bytes between <sheetData> and </sheetData>. */
-export function sheetDataSpan(b: Uint8Array): { open: number; inner: number; close: number } | null {
-  const open = indexOfSeq(b, SD_OPEN, 0, b.length);
+export function sheetDataSpan(b: Uint8Array, prefix = ""): { open: number; inner: number; close: number } | null {
+  const openSeq = prefix ? bytesOf(`<${prefix}:sheetData`) : SD_OPEN;
+  const open = indexOfSeq(b, openSeq, 0, b.length);
   if (open < 0) return null;
   const gt = b.indexOf(GT, open);
   if (gt < 0 || b[gt - 1] === SLASH) return null; // <sheetData/>: nothing to scan
-  const after = b[open + SD_OPEN.length]!;
+  const after = b[open + openSeq.length]!;
   if (after !== GT && !isWs(after)) return null;
-  const close = lastIndexOfSeq(b, SD_CLOSE, gt + 1);
+  const close = lastIndexOfSeq(b, prefix ? bytesOf(`</${prefix}:sheetData>`) : SD_CLOSE, gt + 1);
   if (close < 0) return null;
   return { open, inner: gt + 1, close };
 }
@@ -157,7 +158,10 @@ export function scanSheetData(
   to: number,
   onRow: (row: RawRow, start: number, end: number) => void,
   onCell: (cell: RawCell) => void,
+  prefix = "",
 ): void {
+  // The root's own prefix, which the DOM reader strips; other prefixes are not followed.
+  const pre = bytesOf(prefix);
   const cell: RawCell = { row: 0, col: 0, t: null, s: null, cm: false, hasF: false, fText: "", fT: null, fRef: null, fSi: null, hasV: false, vText: "", hasIs: false, isXml: "" };
   const row: RawRow = { r: 0, explicit: false, implicit: false, ht: null, customHeight: null, hidden: null, outlineLevel: null, collapsed: null };
   let i = from;
@@ -166,11 +170,14 @@ export function scanSheetData(
 
   // Reads a tag name at i (just past "<") as one of the N_ codes, leaving i after the name.
   const readName = (): number => {
-    const s = i;
+    let s = i;
     while (i < to) {
       const c = b[i]!;
       if (isWs(c) || c === GT || c === SLASH) break;
-      if (c === COLON) throw new ScanFallback("prefixed name");
+      if (c === COLON) {
+        if (!pre.length || i - s !== pre.length || !pre.every((x, k) => b[s + k] === x)) throw new ScanFallback("prefixed name");
+        s = i + 1;
+      }
       i++;
     }
     const len = i - s, c0 = b[s];
@@ -195,6 +202,8 @@ export function scanSheetData(
       }
       const ns = i;
       while (i < to && b[i] !== EQ && !isWs(b[i]!) && b[i] !== GT) i++;
+      // An attribute in the root's prefix stops the DOM reader from stripping it, so it stops here too.
+      if (pre.length && b[ns + pre.length] === COLON && pre.every((x, k) => b[ns + k] === x)) throw new ScanFallback("prefixed attribute");
       const slot = attrSlot(b, ns, i - ns);
       while (i < to && isWs(b[i]!)) i++;
       if (b[i] !== EQ) throw new ScanFallback("attribute without value");
