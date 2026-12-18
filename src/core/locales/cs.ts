@@ -558,6 +558,13 @@ const cs: Record<string, string> = {
   sheetDefaultName: "List{n}",
   importedHtmlNotice: "Tento soubor je export webové stránky, nikoli skutečný sešit Excelu. Uložením se zapíše jako {format}.",
   importedXmlNotice: "Tento soubor je tabulka Excel 2003 XML. Uložením se zapíše jako {format}.",
+  oleObject: "Vložený objekt: {name}",
+  activeXForeign: "Ovládací prvek ActiveX {name} ({clsid}): zachován beze změny, zde se nespouští",
+  dataConnectionTip: "Externí data z {kind}, připojení {name}: zachována, zde se neaktualizují",
+  dvRawRule: "Ověřovací pravidlo zachováno tak, jak je zapsáno, zde se nekontroluje: {rule}",
+  noteNth: "Poznámka {n}",
+  noteNew: "Nová poznámka",
+  xlsKeepsOlePictures: "Tento soubor .xls obsahuje vložené objekty ({n}): při uložení se z každého zachová jen jeho obrázek.",
 };
 
 export default cs;

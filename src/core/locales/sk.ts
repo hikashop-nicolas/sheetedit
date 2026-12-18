@@ -558,6 +558,13 @@ const sk: Record<string, string> = {
   sheetDefaultName: "Hárok{n}",
   importedHtmlNotice: "Tento súbor je export webovej stránky, nie skutočný zošit Excelu. Uloží sa ako {format}.",
   importedXmlNotice: "Tento súbor je tabuľka Excel 2003 XML. Uloží sa ako {format}.",
+  oleObject: "Vložený objekt: {name}",
+  activeXForeign: "Ovládací prvok ActiveX {name} ({clsid}): zachovaný bez zmeny, tu sa nespúšťa",
+  dataConnectionTip: "Externé údaje z {kind}, pripojenie {name}: zachované, tu sa neobnovujú",
+  dvRawRule: "Overovacie pravidlo zachované tak, ako je zapísané, tu sa nekontroluje: {rule}",
+  noteNth: "Poznámka {n}",
+  noteNew: "Nová poznámka",
+  xlsKeepsOlePictures: "Tento súbor .xls obsahuje vložené objekty ({n}): pri uložení sa z každého zachová len jeho obrázok.",
 };
 
 export default sk;

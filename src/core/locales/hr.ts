@@ -558,6 +558,13 @@ const hr: Record<string, string> = {
   sheetDefaultName: "List{n}",
   importedHtmlNotice: "Ova je datoteka izvoz web-stranice, a ne prava radna knjiga programa Excel. Spremanje je zapisuje kao {format}.",
   importedXmlNotice: "Ova je datoteka XML proračunska tablica programa Excel 2003. Spremanje je zapisuje kao {format}.",
+  oleObject: "Ugrađeni objekt: {name}",
+  activeXForeign: "ActiveX kontrola {name} ({clsid}): čuva se kakva jest, ovdje se ne pokreće",
+  dataConnectionTip: "Vanjski podaci iz {kind}, veza {name}: čuvaju se, ovdje se ne osvježavaju",
+  dvRawRule: "Pravilo provjere sačuvano kako je napisano, ovdje se ne provjerava: {rule}",
+  noteNth: "Bilješka {n}",
+  noteNew: "Nova bilješka",
+  xlsKeepsOlePictures: "Ova .xls datoteka sadrži ugrađene objekte ({n}): pri spremanju od svakog ostaje samo njegova slika.",
 };
 
 export default hr;

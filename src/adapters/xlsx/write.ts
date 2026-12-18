@@ -13,6 +13,7 @@ import { SS_MAIN, ensureXlsxCellEl } from "./shared";
 import { writeXlsxCharts } from "./chart-write";
 import { writeXlsxImages } from "./image-write";
 import { writeXlsxShapes } from "./shape-write";
+import { writeXlsxOleObjects } from "./ole-write";
 import { writeXlsxSlicers } from "./slicer-write";
 import { writeXlsxTimelines } from "./timeline-write";
 import { writeXlsxOutlines } from "./outline-write";
@@ -770,6 +771,7 @@ export function writeXlsx(wb: Workbook): void {
   writeXlsxCharts(wb); // persist created/edited charts (DrawingML parts) before serializing sheets
   writeXlsxImages(wb); // persist moved/resized pictures into their drawing parts
   writeXlsxShapes(wb); // persist authored/moved/resized/restyled shapes into their drawing parts
+  writeXlsxOleObjects(wb); // persist moved/resized embedded objects into their three anchors
   writeXlsxSlicers(wb); // persist slicer selections into their cache parts
   writeXlsxControls(wb); // persist form-control state into ctrlProps and the mirrored VML
   writeXlsxTimelines(wb); // persist timeline ranges into their cache parts

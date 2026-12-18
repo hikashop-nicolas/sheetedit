@@ -558,6 +558,13 @@ const zhTW: Record<string, string> = {
   sheetDefaultName: "工作表{n}",
   importedHtmlNotice: "此檔案是網頁匯出檔，並非真正的 Excel 活頁簿。儲存時會寫成 {format}。",
   importedXmlNotice: "此檔案是 Excel 2003 XML 試算表。儲存時會寫成 {format}。",
+  oleObject: "內嵌物件：{name}",
+  activeXForeign: "ActiveX 控制項 {name} ({clsid})：按原樣保留，此處不執行",
+  dataConnectionTip: "來自 {kind} 的外部資料，連線 {name}：已保留，此處不重新整理",
+  dvRawRule: "資料驗證規則按原樣保留，此處不檢查：{rule}",
+  noteNth: "附註 {n}",
+  noteNew: "新附註",
+  xlsKeepsOlePictures: "此 .xls 包含 {n} 個內嵌物件：儲存時，每個物件僅保留其圖片。",
 };
 
 export default zhTW;

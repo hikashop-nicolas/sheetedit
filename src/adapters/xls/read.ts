@@ -11,7 +11,7 @@ import { icvCss } from "./palette";
 import { decodeFormula, ERRORS, type FormulaContext } from "./formula-read";
 import { DEFAULT_PALETTE } from "./palette";
 import type { XlsBook, XlsCell, XlsCf, XlsChartObjects, XlsCtlObj, XlsFont, XlsName, XlsRange, XlsRunFont, XlsSheet, XlsSupbook, XlsTxo, XlsXf } from "./types";
-import { groupedAnchor, readCtlObj } from "./control";
+import { groupedAnchor, readCtlObj, readPictOle } from "./control";
 
 export interface XlsReadOptions {
   /** The password for an encrypted workbook. */
@@ -773,6 +773,8 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
           }
           const ctl = readCtlObj(r.data, (rgce) => decodeFormula(rgce, undefined, ctx(0, 0)));
           objs.push(ctl ? { ot, id, ctl } : { ot, id });
+          // A picture standing in for an embedded object: shown, but saved as only a picture.
+          if (!ctl && ot === 8 && readPictOle(r.data)) sh.oleObjects = (sh.oleObjects ?? 0) + 1;
           drawing.push(...r.conts); // the next shapes' drawing data can ride in its CONTINUEs
           break;
         }

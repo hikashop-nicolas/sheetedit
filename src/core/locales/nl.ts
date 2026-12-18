@@ -558,6 +558,13 @@ const nl: Record<string, string> = {
   sheetDefaultName: "Blad{n}",
   importedHtmlNotice: "Dit bestand is een export van een webpagina, geen echte Excel-werkmap. Bij opslaan wordt het als {format} geschreven.",
   importedXmlNotice: "Dit bestand is een Excel 2003 XML-spreadsheet. Bij opslaan wordt het als {format} geschreven.",
+  oleObject: "Ingesloten object: {name}",
+  activeXForeign: "ActiveX-besturingselement {name} ({clsid}): ongewijzigd bewaard, hier niet uitgevoerd",
+  dataConnectionTip: "Externe gegevens uit {kind}, verbinding {name}: bewaard, hier niet vernieuwd",
+  dvRawRule: "Validatieregel bewaard zoals geschreven, hier niet gecontroleerd: {rule}",
+  noteNth: "Notitie {n}",
+  noteNew: "Nieuwe notitie",
+  xlsKeepsOlePictures: "Dit .xls-bestand bevat {n} ingesloten object(en): bij opslaan blijft van elk alleen de afbeelding bewaard.",
 };
 
 export default nl;

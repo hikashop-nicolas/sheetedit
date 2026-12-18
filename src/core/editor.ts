@@ -5098,7 +5098,12 @@ export function createSheetEditor(
       // Data-validation dropdown: a caret that opens the allowed-value list; the cell is flagged
       // when its value is not one of them.
       const dv = dvForCell(sheet, r, c);
-      if (dv) {
+      // A rule sheetedit cannot model is still a rule: mark the cell and say what it is.
+      if (dv?.raw) {
+        td.classList.add("sheetedit-dv-raw");
+        const prompt = [dv.promptTitle, dv.promptMessage].filter(Boolean).join(": ");
+        td.title = [t("dvRawRule", { rule: dv.raw }), prompt].filter(Boolean).join("\n");
+      } else if (dv) {
         const isList = (dv.type ?? "list") === "list";
         const cur = cellDisplay(cell);
         const allowed = isList ? resolveDvValues(dv, sheet) : [];

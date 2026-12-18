@@ -8,9 +8,9 @@ import { readOdsPrintSetup } from "./print-read";
 
 const ODF_TO_FUNC: Record<string, PivotFunc> = { sum: "sum", count: "count", countnums: "countNums", average: "average", min: "min", max: "max" };
 import { readOdsCharts } from "./chart-read";
-import { readOdsImages } from "./image-read";
+import { readOdsImages, readOdsOleObjects } from "./image-read";
 import { readOdsShapes } from "./shape-read";
-import { REPEAT_CAP, odfLinkToA1, odfToA1, odsBorderColor, odsCellComments, odsCellLink, odsCellRich, odsCellText, odsColorOf, odsLenToPx, odsLinkIsWholeCell } from "./shared";
+import { REPEAT_CAP, odfLinkToA1, odfToA1, replaceOutsideStrings, odsBorderColor, odsCellComments, odsCellLink, odsCellRich, odsCellText, odsColorOf, odsLenToPx, odsLinkIsWholeCell } from "./shared";
 // ---------------------------------------------------------------------------
 // ods read: content.xml parsing (tables, rows, styles)
 // ---------------------------------------------------------------------------
@@ -318,6 +318,7 @@ export function readOds(files: Record<string, Uint8Array>): Workbook {
   readOdsPrintSetup(wb, files); // page setup lives in styles.xml, keyed through the table style
   readOdsCharts(wb, files);
   readOdsImages(wb, files);
+  readOdsOleObjects(wb, files);
   readOdsShapes(wb);
   readOdsSparklines(wb);
   readOdsAutoFilter(wb);
@@ -328,7 +329,7 @@ export function readOds(files: Record<string, Uint8Array>): Workbook {
 // Parse the document-level <table:content-validation> definitions (name -> spec).
 type DvType = NonNullable<import("../../core/model").DataValidation["type"]>;
 type DvOp = NonNullable<import("../../core/model").DataValidation["operator"]>;
-type OdsValidationDef = { values?: string[]; rangeRef?: string; allowBlank?: boolean; type?: DvType; operator?: DvOp; formula1?: string; formula2?: string; errorTitle?: string; errorMessage?: string; errorStyle?: string; promptTitle?: string; promptMessage?: string };
+type OdsValidationDef = { values?: string[]; rangeRef?: string; raw?: string; allowBlank?: boolean; type?: DvType; operator?: DvOp; formula1?: string; formula2?: string; errorTitle?: string; errorMessage?: string; errorStyle?: string; promptTitle?: string; promptMessage?: string };
 
 /** The help / error messages a content-validation carries, so a rule can explain itself. */
 function odsDvMessages(cv: Element): Pick<OdsValidationDef, "errorTitle" | "errorMessage" | "errorStyle" | "promptTitle" | "promptMessage"> {
@@ -348,43 +349,98 @@ function odsDvMessages(cv: Element): Pick<OdsValidationDef, "errorTitle" | "erro
   return out;
 }
 
+// ODF 1.3 Part 3, 19.619 table:condition: a validation is a list, a text-length test, an
+// is-true-formula, or a data type "and" a comparison. Operands are OpenFormula expressions, so
+// they can hold calls, references and strings: arguments are split at top level, never by regex.
+
+/** Split `s` at top-level `;` / `,`, respecting (), [] and "..." (with "" escapes). */
+function splitTop(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0, cur = "", q = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (q) { cur += ch; if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else q = false; } continue; }
+    if (ch === '"') q = true;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if ((ch === ";" || ch === ",") && depth === 0) { out.push(cur.trim()); cur = ""; continue; }
+    cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/** `name(args) rest` at the start of s: the inside of the balanced parentheses and what follows. */
+function callAt(s: string, name: string): { inner: string; rest: string } | null {
+  if (!s.startsWith(name + "(")) return null;
+  let depth = 0, q = false;
+  for (let i = name.length; i < s.length; i++) {
+    const ch = s[i]!;
+    if (q) { if (ch === '"') q = s[i + 1] === '"' ? (i++, true) : false; continue; }
+    if (ch === '"') q = true;
+    else if (ch === "(") depth++;
+    else if (ch === ")" && --depth === 0) return { inner: s.slice(name.length + 1, i), rest: s.slice(i + 1).trim() };
+  }
+  return null;
+}
+
+const DV_OPS: Record<string, DvOp> = { ">=": "greaterThanOrEqual", "<=": "lessThanOrEqual", "<>": "notEqual", "!=": "notEqual", ">": "greaterThan", "<": "lessThan", "=": "equal" };
+const operand = (s: string): string => odfToA1(s.trim());
+
+/** `fn() OP value`, `fn-is-between(a;b)` or `fn-is-not-between(a;b)` -> operator and operands. */
+function comparison(s: string, fn: string): { operator: DvOp; formula1: string; formula2?: string } | null {
+  for (const [suffix, operator] of [["-is-between", "between"], ["-is-not-between", "notBetween"]] as const) {
+    const call = callAt(s, fn + suffix);
+    if (call && !call.rest) {
+      const args = splitTop(call.inner);
+      return args.length === 2 ? { operator, formula1: operand(args[0]!), formula2: operand(args[1]!) } : null;
+    }
+  }
+  const head = callAt(s, fn);
+  if (!head || head.inner.trim()) return null;
+  const m = /^(>=|<=|<>|!=|>|<|=)\s*(.+)$/s.exec(head.rest);
+  return m ? { operator: DV_OPS[m[1]!]!, formula1: operand(m[2]!) } : null;
+}
+
 /** Parse a typed (non-list) ODF content-validation condition into type / operator / operands. */
 function parseTypedCond(cond: string): { type: DvType; operator?: DvOp; formula1?: string; formula2?: string } | null {
-  const custom = /is-true-formula\((.*)\)\s*$/.exec(cond);
-  if (custom) return { type: "custom", formula1: custom[1]!.trim() };
-  const isTextLen = /cell-content-text-length/.test(cond);
-  const fn = isTextLen ? "cell-content-text-length" : "cell-content";
-  let operator: DvOp | undefined, f1: string | undefined, f2: string | undefined;
-  const between = new RegExp(`${fn}-is-(not-)?between\\(([^,;]+)[,;]([^)]+)\\)`).exec(cond);
-  if (between) { operator = between[1] ? "notBetween" : "between"; f1 = between[2]!.trim(); f2 = between[3]!.trim(); }
-  else {
-    const cmp = new RegExp(`${fn}\\(\\)\\s*(>=|<=|<>|!=|>|<|=)\\s*([^\\s)]+)`).exec(cond);
-    const OPS: Record<string, DvOp> = { ">=": "greaterThanOrEqual", "<=": "lessThanOrEqual", "<>": "notEqual", "!=": "notEqual", ">": "greaterThan", "<": "lessThan", "=": "equal" };
-    if (cmp) { operator = OPS[cmp[1]!]; f1 = cmp[2]!.trim(); }
-  }
+  const custom = callAt(cond, "is-true-formula");
+  if (custom && !custom.rest) return { type: "custom", formula1: operand(custom.inner) };
+  const len = comparison(cond, "cell-content-text-length");
+  if (len) return { type: "textLength", ...len };
+  const typed = /^cell-content-is-(whole-number|decimal-number|date|time)\(\)\s+and\s+(.+)$/s.exec(cond);
+  if (!typed) return null;
   const TYPE: Record<string, DvType> = { "whole-number": "whole", "decimal-number": "decimal", date: "date", time: "time" };
-  const tm = /cell-content-is-(whole-number|decimal-number|date|time)\(\)/.exec(cond);
-  const type = isTextLen ? "textLength" : (tm ? TYPE[tm[1]!] : undefined);
-  return type && operator ? { type, operator, formula1: f1, formula2: f2 } : null;
+  const cmp = comparison(typed[2]!.trim(), "cell-content");
+  return cmp ? { type: TYPE[typed[1]!]!, ...cmp } : null;
 }
+
+/** The condition with its namespace prefixes (of:, oooc:) dropped outside string literals. */
+const bareCondition = (cond: string): string =>
+  replaceOutsideStrings(cond.trim(), (chunk) => chunk.replace(/\b(?:of|oooc|ooow|msoxl):(?=[a-z])/g, "")).trim();
 
 function parseOdsValidations(doc: Document): Map<string, OdsValidationDef> {
   const map = new Map<string, OdsValidationDef>();
   for (const cv of Array.from(doc.getElementsByTagName("table:content-validation"))) {
     const name = cv.getAttribute("table:name");
     if (!name) continue;
-    const cond = cv.getAttribute("table:condition") ?? "";
+    const raw = cv.getAttribute("table:condition") ?? "";
+    const cond = bareCondition(raw);
     const allowBlank = cv.getAttribute("table:allow-empty-cell") !== "false";
     const msgs = odsDvMessages(cv);
-    const list = /cell-content-is-in-list\((.*)\)\s*$/.exec(cond);
-    if (list) {
-      const arg = list[1]!.trim();
-      if (arg.startsWith("[")) map.set(name, { rangeRef: odfAddrToA1(arg.replace(/^\[/, "").replace(/\]$/, "")), allowBlank, type: "list", ...msgs });
-      else { const values = [...arg.matchAll(/"((?:[^"]|"")*)"/g)].map((q) => q[1]!.replace(/""/g, '"')); map.set(name, { values, allowBlank, type: "list", ...msgs }); }
+    const list = callAt(cond, "cell-content-is-in-list");
+    if (list && !list.rest) {
+      const arg = list.inner.trim();
+      const items = splitTop(arg);
+      if (/^\[[^\]]*\]$/.test(arg)) map.set(name, { rangeRef: odfAddrToA1(arg.slice(1, -1)), allowBlank, type: "list", ...msgs });
+      else if (items.every((v) => /^"(?:[^"]|"")*"$/.test(v))) map.set(name, { values: items.map((v) => v.slice(1, -1).replace(/""/g, '"')), allowBlank, type: "list", ...msgs });
+      // A named range is a range reference by another name; the dropdown resolves it.
+      else if (/^[A-Za-z_\\][\w.]*$/.test(arg) && !/^[A-Za-z]{1,3}\d+$/.test(arg)) map.set(name, { rangeRef: arg, allowBlank, type: "list", ...msgs });
+      else map.set(name, { raw, allowBlank, ...msgs });
       continue;
     }
-    const typed = parseTypedCond(cond);
-    map.set(name, { ...(typed ?? {}), allowBlank, ...msgs });
+    const typed = cond ? parseTypedCond(cond) : null;
+    map.set(name, typed ? { ...typed, allowBlank, ...msgs } : { ...(cond ? { raw } : {}), allowBlank, ...msgs });
   }
   return map;
 }
@@ -400,12 +456,13 @@ function buildOdsValidations(sheet: Sheet, defs: Map<string, OdsValidationDef>):
   const out: NonNullable<Sheet["validations"]> = [];
   for (const [name, cells] of byName) {
     const def = defs.get(name);
-    // list validations drive a dropdown; typed ones drive the invalid outline. Conditions we could
-    // not parse are preserved via the untouched block + the cell's name but surface no UI.
-    if (!def || (!def.values && !def.rangeRef && !def.type)) continue;
+    // list validations drive a dropdown; typed ones drive the invalid outline. A condition outside
+    // those shapes stays in the untouched block and is surfaced as written, so the cell says so.
+    if (!def || (!def.values && !def.rangeRef && !def.type && !def.raw)) continue;
     const ranges = cells.map((p) => ({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }));
     const msgs = { errorTitle: def.errorTitle, errorMessage: def.errorMessage, errorStyle: def.errorStyle, promptTitle: def.promptTitle, promptMessage: def.promptMessage };
-    if (def.type && def.type !== "list") out.push({ ranges, allowBlank: def.allowBlank, type: def.type, operator: def.operator, formula1: def.formula1, formula2: def.formula2, ...msgs });
+    if (def.raw) out.push({ ranges, raw: def.raw, allowBlank: def.allowBlank, ...msgs });
+    else if (def.type && def.type !== "list") out.push({ ranges, allowBlank: def.allowBlank, type: def.type, operator: def.operator, formula1: def.formula1, formula2: def.formula2, ...msgs });
     else out.push({ ranges, values: def.values, rangeRef: def.rangeRef, allowBlank: def.allowBlank, type: "list", ...msgs });
   }
   if (out.length) sheet.validations = out;
@@ -1008,7 +1065,10 @@ export function parseOdsRow(rowEl: Element, styles: OdsStyles): ParsedOdsCell[] 
     const comments = odsCellComments(cellEl);
     const richRuns = kind === "s" && !phonetic ? odsCellRuns(cellEl, styles) : undefined;
     const odsValidationName = cellEl.getAttribute("table:content-validation-name") ?? undefined;
-    const has = value !== "" || formulaRaw != null || style != null || link != null || comments != null || odsValidationName != null;
+    // A cell that anchors a picture, an object or a shape keeps its element even when it holds no
+    // value, so typing into it patches the element rather than building one without the frame.
+    const anchorsDrawing = Array.from(cellEl.children).some((c) => c.localName !== "p" && c.localName !== "annotation");
+    const has = value !== "" || formulaRaw != null || style != null || link != null || comments != null || odsValidationName != null || anchorsDrawing;
     const styleOnly = has && value === "" && formulaRaw == null && link == null && comments == null && odsValidationName == null && cellEl.children.length === 0;
     if (styleOnly && crep > STYLE_RUN_MAX && !cellEl.nextElementSibling && colSpan === 1 && rowSpan === 1) {
       out.push({ has: false, span: crep, startCol, styleOnly, tailEl: cellEl });

@@ -183,6 +183,8 @@ export interface XlsSheet {
   shapes: number;
   /** Form controls that are not kept (inside a group, or from a BIFF5 file). */
   ctlDropped?: number;
+  /** Embedded OLE objects: their preview pictures are kept, the objects themselves are not. */
+  oleObjects?: number;
   /** Position in the BOUNDSHEET list (chart sheets included), which names and 3D refs index. */
   boundIndex?: number;
   hasAutoFilter?: boolean;

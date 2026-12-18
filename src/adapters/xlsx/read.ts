@@ -15,6 +15,8 @@ import { SHEET_LOCKS, type ProtectionPassword, type SheetLock, type SheetProtect
 import type { ThemeColorRef } from "../../core/theme";
 import { readXlsxTheme } from "./theme-read";
 import { readSheetControls } from "./control-read";
+import { readOleObjects } from "./ole-read";
+import { readSheetConnections } from "./connection-read";
 import { deferSheet } from "../../core/lazy-sheet";
 import { readVbaProject, vbaPartOf } from "../../core/vba";
 import { readSheetPrintNames, readXlsxPrintSetup } from "./print-read";
@@ -426,6 +428,8 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
     const load = (): void => {
       if (wsFile) loadXlsxSheet(sheet, parseXml(wsFile), ctx);
       readSheetControls(sheet, files); // form controls: the worksheet <controls>, ctrlProps and the VML
+      readOleObjects(sheet, files); // embedded objects, drawn as their preview pictures
+      readSheetConnections(sheet, index, files); // external data ranges sheetedit keeps but does not refresh
       readSheetPrintNames(sheet, index, wbDoc); // after the sheet's own print setup, which the names extend
     };
     if (opts.lazySheets && wsFile) {

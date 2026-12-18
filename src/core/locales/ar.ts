@@ -558,6 +558,13 @@ const ar: Record<string, string> = {
   sheetDefaultName: "ورقة{n}",
   importedHtmlNotice: "هذا الملف تصدير لصفحة ويب، وليس مصنف Excel حقيقيًا. يكتبه الحفظ بتنسيق {format}.",
   importedXmlNotice: "هذا الملف جدول بيانات Excel 2003 XML. يكتبه الحفظ بتنسيق {format}.",
+  oleObject: "كائن مضمّن: {name}",
+  activeXForeign: "عنصر تحكم ActiveX {name} ({clsid}): يُحفظ كما هو ولا يُشغَّل هنا",
+  dataConnectionTip: "بيانات خارجية من {kind}، الاتصال {name}: تُحفظ ولا تُحدَّث هنا",
+  dvRawRule: "قاعدة التحقق محفوظة كما كُتبت ولا تُفحص هنا: {rule}",
+  noteNth: "ملاحظة {n}",
+  noteNew: "ملاحظة جديدة",
+  xlsKeepsOlePictures: "يحتوي ملف ‎.xls هذا على {n} من الكائنات المضمّنة: عند الحفظ، يُحفظ كل منها كصورته فقط.",
 };
 
 export default ar;

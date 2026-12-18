@@ -1,7 +1,7 @@
 import { setupOverlayHosts } from "./overlay-hosts";
 import { t } from "../i18n";
 import { metafileFromDataUri, metafileToPng } from "../metafile";
-import type { Sheet, SheetImage } from "../model";
+import type { Sheet, SheetImage, SheetOleObject } from "../model";
 import type { ChartGeom } from "./chart-overlay";
 
 // An overlay that floats a sheet's embedded pictures over the grid, anchored to cells and glued
@@ -16,7 +16,7 @@ export interface ImageLayerDeps {
   getSheet: () => Sheet | undefined;
   geom: () => ChartGeom;
   /** After a move/resize: the image's anchor was updated + dirty set; the host marks + persists. */
-  onEdit?: (im: SheetImage) => void;
+  onEdit?: (im: SheetImage | SheetOleObject) => void;
   /** Double-click on an editable image: the host prompts for a replacement file. */
   onReplace?: (im: SheetImage) => void;
   /** Remove a picture. Absent when the open format has no drawings to remove it from. */
@@ -25,6 +25,9 @@ export interface ImageLayerDeps {
   editable?: () => boolean;
 }
 
+
+/** A picture, or an embedded object drawn as its preview: both sit on cells the same way. */
+type Placed = SheetImage | SheetOleObject;
 
 export function setupImageLayer(deps: ImageLayerDeps): { refresh(): void; teardown(): void } {
   const hosts = setupOverlayHosts({
@@ -35,13 +38,13 @@ export function setupImageLayer(deps: ImageLayerDeps): { refresh(): void; teardo
     innerClassName: "sheetedit-imagelayer-inner",
   });
 
-  let selected: SheetImage | null = null;
+  let selected: Placed | null = null;
 
 
   // Commit a dragged/resized pixel rect (content coords) back to the image's cell anchor. For ods,
   // also record the frame's pixel offset from its (unchanged) anchor cell + its size, which the ods
   // writer applies without re-parenting the frame.
-  const rectToAnchor = (im: SheetImage, x: number, y: number, w: number, h: number): void => {
+  const rectToAnchor = (im: Placed, x: number, y: number, w: number, h: number): void => {
     const g = deps.geom();
     const set = (px: number, at: (p: number) => number, of: (i: number) => number): [number, number] => { const i = Math.max(1, at(px)); return [i, Math.max(0, px - of(i))]; };
     const [fc, fco] = set(x, g.colAt, g.xOfCol);
@@ -55,7 +58,7 @@ export function setupImageLayer(deps: ImageLayerDeps): { refresh(): void; teardo
     im.dirty = true;
   };
 
-  const attachDrag = (box: HTMLElement, handle: HTMLElement, im: SheetImage): void => {
+  const attachDrag = (box: HTMLElement, handle: HTMLElement, im: Placed): void => {
     const start = (e: PointerEvent, mode: "move" | "resize"): void => {
       e.preventDefault();
       e.stopPropagation();
@@ -83,8 +86,8 @@ export function setupImageLayer(deps: ImageLayerDeps): { refresh(): void; teardo
     handle.addEventListener("pointerdown", (e) => start(e, "resize"));
   };
 
-  const boxes = new Map<SheetImage, HTMLElement>();
-  const select = (im: SheetImage | null): void => {
+  const boxes = new Map<Placed, HTMLElement>();
+  const select = (im: Placed | null): void => {
     selected = im;
     for (const [i, b] of boxes) b.classList.toggle("selected", i === im);
   };
@@ -94,38 +97,58 @@ export function setupImageLayer(deps: ImageLayerDeps): { refresh(): void; teardo
     boxes.clear();
     const sheet = deps.getSheet();
     const images = sheet?.images ?? [];
-    hosts.setVisible(images.length > 0);
-    if (!images.length) { selected = null; return; }
+    const oles = new Set<Placed>(sheet?.oleObjects ?? []);
+    const items: Placed[] = [...images, ...oles];
+    hosts.setVisible(items.length > 0);
+    if (!items.length) { selected = null; return; }
     const editable = deps.editable?.() ?? false;
     const g = deps.geom();
-    for (const im of images) {
+    for (const im of items) {
+      const ole = oles.has(im) ? (im as SheetOleObject) : undefined;
+      // An object moves only where its placement can be written back; it is never replaced or deleted.
+      const movable = editable && (!ole || !!ole.shapeId || !!ole.odsFrameEl);
       const a = im.anchor;
       const x = g.xOfCol(a.fromCol) + a.fromColOff;
       const y = g.yOfRow(a.fromRow) + a.fromRowOff;
       const x2 = g.xOfCol(a.toCol) + a.toColOff;
       const y2 = g.yOfRow(a.toRow) + a.toRowOff;
       const box = document.createElement("div");
-      box.className = "sheetedit-imagebox" + (editable ? " editable" : "") + (im === selected ? " selected" : "");
+      box.className = "sheetedit-imagebox" + (movable ? " editable" : "") + (ole ? " ole" : "") + (im === selected ? " selected" : "");
       box.style.left = `${x}px`;
       box.style.top = `${y}px`;
       box.style.width = `${Math.max(1, x2 - x)}px`;
       box.style.height = `${Math.max(1, y2 - y)}px`;
-      const img = document.createElement("img");
-      img.alt = "";
-      // A metafile is a list of drawing calls rather than an image, so it is replayed onto a canvas
-      // first; everything else is set straight away. The replay is async and lazy-loaded, so the
-      // element goes in now and gains its source when the picture is ready.
-      const meta = metafileFromDataUri(im.dataUri);
-      if (!meta) img.src = im.dataUri;
-      else void metafileToPng(meta.bytes, meta.kind).then((png) => { if (png) img.src = png; });
-      box.appendChild(img);
-      if (editable) {
+      const label = ole ? t("oleObject", { name: ole.name || ole.progId || "?" }) : "";
+      // An object with no preview a page can draw is still shown, as a labelled frame.
+      const placeholder = (): void => {
+        if (box.querySelector(".sheetedit-oleph")) return;
+        const ph = document.createElement("div");
+        ph.className = "sheetedit-oleph";
+        ph.textContent = ole?.name || ole?.progId || label;
+        box.appendChild(ph);
+      };
+      if (im.dataUri) {
+        const img = document.createElement("img");
+        img.alt = label;
+        // A metafile is a list of drawing calls rather than an image, so it is replayed onto a canvas
+        // first; everything else is set straight away. The replay is async and lazy-loaded, so the
+        // element goes in now and gains its source when the picture is ready.
+        const meta = metafileFromDataUri(im.dataUri);
+        if (!meta) img.src = im.dataUri;
+        else void metafileToPng(meta.bytes, meta.kind).then((png) => { if (png) img.src = png; else if (ole) placeholder(); });
+        box.appendChild(img);
+      } else if (ole) placeholder();
+      if (ole) { box.title = label; box.setAttribute("role", "img"); box.setAttribute("aria-label", label); }
+      if (movable) {
         const handle = document.createElement("div");
         handle.className = "sheetedit-image-resize";
         box.appendChild(handle);
         attachDrag(box, handle, im);
+      }
+      if (movable && !ole) {
+        const pic = im as SheetImage;
         box.title = deps.onReplace ? "Double-click to replace" : "";
-        box.addEventListener("dblclick", (e) => { e.preventDefault(); e.stopPropagation(); deps.onReplace?.(im); });
+        box.addEventListener("dblclick", (e) => { e.preventDefault(); e.stopPropagation(); deps.onReplace?.(pic); });
         if (deps.onDelete) {
           const del = document.createElement("button");
           del.type = "button";
@@ -134,14 +157,14 @@ export function setupImageLayer(deps: ImageLayerDeps): { refresh(): void; teardo
           del.title = t("imageDelete");
           del.setAttribute("aria-label", t("imageDelete"));
           del.addEventListener("pointerdown", (e) => e.stopPropagation());
-          del.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); deps.onDelete?.(im); });
+          del.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); deps.onDelete?.(pic); });
           box.appendChild(del);
           // Delete removes the selected picture, for anyone not reaching for the mouse.
           box.tabIndex = 0;
           box.addEventListener("keydown", (e) => {
             if (e.key !== "Delete" && e.key !== "Backspace") return;
             e.preventDefault();
-            deps.onDelete?.(im);
+            deps.onDelete?.(pic);
           });
         }
       }

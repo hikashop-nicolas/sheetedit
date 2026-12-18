@@ -558,6 +558,13 @@ const da: Record<string, string> = {
   sheetDefaultName: "Ark{n}",
   importedHtmlNotice: "Denne fil er en eksport af en webside, ikke en rigtig Excel-projektmappe. Når du gemmer, skrives den som {format}.",
   importedXmlNotice: "Denne fil er et Excel 2003 XML-regneark. Når du gemmer, skrives den som {format}.",
+  oleObject: "Indlejret objekt: {name}",
+  activeXForeign: "ActiveX-kontrolelement {name} ({clsid}): bevares som det er, køres ikke her",
+  dataConnectionTip: "Eksterne data fra {kind}, forbindelse {name}: bevares, opdateres ikke her",
+  dvRawRule: "Valideringsregel bevaret som skrevet, kontrolleres ikke her: {rule}",
+  noteNth: "Note {n}",
+  noteNew: "Ny note",
+  xlsKeepsOlePictures: "Denne .xls-fil indeholder {n} indlejrede objekter: når du gemmer, bevares hvert kun som sit billede.",
 };
 
 export default da;

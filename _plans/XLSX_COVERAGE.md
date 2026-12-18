@@ -109,16 +109,28 @@ the priority order for closing it. The companion documents are `ODS_COVERAGE.md`
 - Power Query: read, full editor (Applied Steps, preview, transform ribbon, Get Data, merge/append),
   refresh, and Load; can author the first query in a query-less workbook.
 
-## Preserved on save, but inert in the grid
+### Shown on the grid and kept as is
 
-Survive because untouched parts are kept byte-for-byte and the worksheet DOM is re-serialized with
-its sibling elements intact:
+Each part below is kept byte for byte; what the grid adds is a view of it.
 
-- Third-party (non Forms 2.0) ActiveX controls. Irreducible: OOXML says such a control's content
-  "shall be solely determined by the corresponding object", so the format belongs to whoever wrote it.
-- Drawing types not modelled above (SmartArt, WordArt, embedded OLE objects other than ActiveX).
-- Defined names (read for recalc, not user-editable).
-- External data connections other than Power Query.
+- SmartArt: drawn from the diagram's cached drawing (`xl/diagrams/drawingN.xml`, the `dsp:` shapes
+  the authoring app last laid out) through the shape renderer, at the graphic frame's anchor.
+  Read-only: the diagram's data model and layout are not re-run, so its text is not edited here.
+- WordArt: a shape whose text carries effects (`prstTxWarp`, a text outline, a gradient or no fill,
+  an outer shadow) draws them; the arch warps follow a curved path, the other warps fall back to
+  straight text with the same effects. Editing the text keeps the body properties and the run's
+  effects.
+- Embedded OLE objects: drawn as their preview picture (PNG / JPEG / EMF / WMF) at the anchor,
+  or as a named frame when there is no picture to draw. Moving or resizing one rewrites its three
+  anchors (the `objectPr` anchor, the VML shape's `x:Anchor`, the hidden DrawingML twin); the
+  object's own part is never touched, so it cannot be opened or edited here.
+- Third-party (non Forms 2.0) ActiveX controls: a placeholder at the anchor, with the control's
+  name, its class id and its stored snapshot picture when there is one. Irreducible beyond that:
+  OOXML says such a control's content "shall be solely determined by the corresponding object".
+- External data connections other than Power Query (ODBC, OLE DB, web, text): the query table's
+  range is framed and tagged with the connection's name and source kind. Not refreshed.
+- Defined names: read for recalc AND editable through the Name Manager (toolbar, `names-write.ts`):
+  add, rename, re-point and delete, with sheet-local scope.
 
 ## Gaps / not handled
 

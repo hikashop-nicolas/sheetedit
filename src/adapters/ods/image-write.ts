@@ -9,7 +9,7 @@ import { ODS } from "./shared";
 
 const cm = (px: number): string => `${((px / 96) * 2.54).toFixed(3)}cm`; // 96px/in, 2.54cm/in
 
-function patchFrame(im: SheetImage): void {
+function patchFrame(im: Pick<SheetImage, "odsFrameEl" | "odsFrame">): void {
   const frame = im.odsFrameEl;
   const f = im.odsFrame;
   if (!frame || !f) return;
@@ -67,6 +67,10 @@ export function writeOdsImages(wb: Workbook): void {
       if (!im.dirty) continue;
       if (im.replaceBytes) replaceOdsImage(wb, im);
       if (im.odsFrameEl && im.odsFrame) patchFrame(im);
+    }
+    for (const ole of sheet.oleObjects ?? []) {
+      if (ole.dirty && ole.odsFrameEl && ole.odsFrame) patchFrame(ole);
+      ole.dirty = false;
     }
   }
 }

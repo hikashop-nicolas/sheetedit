@@ -110,6 +110,22 @@ export function readCtlObj(data: Uint8Array, decode: (rgce: Uint8Array) => strin
   return out;
 }
 
+/** An embedded OLE object's class name, when an OBJ record is a picture standing in for one
+    (an ftPictFmla that is not an ActiveX control), else undefined. */
+export function readPictOle(data: Uint8Array): string | undefined {
+  if (data.length < 22 || u16(data, 0) !== 0x15 || u16(data, 4) !== 8) return undefined;
+  let pio: Uint8Array | undefined, pict: Uint8Array | undefined;
+  for (let p = 0; p + 4 <= data.length;) {
+    const ft = u16(data, p), cb = u16(data, p + 2);
+    if (ft === 0) break;
+    const d = data.subarray(p + 4, p + 4 + Math.min(cb, data.length - p - 4));
+    if (ft === 0x08) pio = d; else if (ft === 0x09) pict = d;
+    p += 4 + cb;
+  }
+  if (!pict || (pio && u16(pio, 0) & 0x10)) return undefined;
+  return readPictFmla(pict, () => undefined)?.progId || "OLE";
+}
+
 interface PictFmla { progId: string; pos: number; size: number; link?: string; range?: string; keyAt?: number }
 
 /** An ftPictFmla: the class name, the Ctls stream slice and the linked cell / list range. */

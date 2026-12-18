@@ -558,6 +558,13 @@ const fa: Record<string, string> = {
   sheetDefaultName: "برگه{n}",
   importedHtmlNotice: "این فایل خروجی یک صفحهٔ وب است، نه یک کارپوشهٔ واقعی Excel. ذخیره کردن، آن را به‌صورت {format} می‌نویسد.",
   importedXmlNotice: "این فایل یک صفحه‌گستردهٔ Excel 2003 XML است. ذخیره کردن، آن را به‌صورت {format} می‌نویسد.",
+  oleObject: "شیء جاسازی‌شده: {name}",
+  activeXForeign: "کنترل ActiveX ‏{name} ({clsid}): همان‌طور که هست نگه داشته می‌شود و اینجا اجرا نمی‌شود",
+  dataConnectionTip: "داده‌های خارجی از {kind}، اتصال {name}: نگه داشته می‌شود و اینجا تازه‌سازی نمی‌شود",
+  dvRawRule: "قاعدهٔ اعتبارسنجی همان‌طور که نوشته شده نگه داشته می‌شود و اینجا بررسی نمی‌شود: {rule}",
+  noteNth: "یادداشت {n}",
+  noteNew: "یادداشت جدید",
+  xlsKeepsOlePictures: "این فایل ‎.xls شامل {n} شیء جاسازی‌شده است: هنگام ذخیره، از هرکدام فقط تصویرش نگه داشته می‌شود.",
 };
 
 export default fa;

@@ -221,6 +221,7 @@ display:block; padding:3px 8px; white-space:pre-wrap; word-break:break-word; lin
 .sheetedit-dvbtn:hover { background:var(--sheetedit-flat-hover); color:var(--sheetedit-flat-fg-hover); }
 .sheetedit-table td.has-dv:hover .sheetedit-dvbtn, .sheetedit-table td.has-dv:focus-within .sheetedit-dvbtn, .sheetedit-table td.has-dv.sheetedit-sel .sheetedit-dvbtn { visibility:visible; }
 .sheetedit-table td.sheetedit-dv-invalid { box-shadow: inset 0 0 0 2px var(--sheetedit-invalid); }
+.sheetedit-table td.sheetedit-dv-raw { background-image:linear-gradient(45deg, var(--sheetedit-muted) 6px, transparent 6px); }
 .sheetedit-dvmenu { min-width:120px; max-height:240px; overflow-y:auto; }
 .sheetedit-table td.has-spark { position:relative; overflow:hidden; }
 .sheetedit-spark { position:absolute; left:2px; top:2px; width:calc(100% - 4px); height:calc(100% - 4px); z-index:0; pointer-events:none; }
@@ -606,10 +607,17 @@ border-radius:50%; border:1.5px solid var(--sheetedit-handle-border); background
 color:var(--sheetedit-accent-fg,#fff); font:600 11px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; display:none; }
 .sheetedit-imagebox.selected .sheetedit-image-del { display:block; }
 .sheetedit-image-del:hover { filter:brightness(1.1); }
+.sheetedit-imagebox.ole { pointer-events:auto; }
+.sheetedit-imagebox.ole img { object-fit:fill; }
+.sheetedit-oleph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; box-sizing:border-box;
+padding:4px; border:1px dashed var(--sheetedit-muted); background:var(--sheetedit-cell-bg);
+font:11px/1.3 system-ui,sans-serif; color:var(--sheetedit-cell-fg); text-align:center; overflow:hidden; pointer-events:none; }
 .sheetedit-pivotlayer { position:absolute; pointer-events:none; z-index:1; }
 .sheetedit-pivotlayer-inner { position:absolute; inset:0; }
 .sheetedit-pivotbox { position:absolute; box-sizing:border-box; border:1.5px dashed var(--sheetedit-accent,#3b82f6); border-radius:3px; background:color-mix(in srgb, var(--sheetedit-accent,#3b82f6) 6%, transparent); }
 .sheetedit-pivottag { position:absolute; top:0; left:0; transform:translateY(-100%); pointer-events:auto; font:600 10px/1.4 system-ui,sans-serif; color:var(--sheetedit-accent-fg); background:var(--sheetedit-accent,#3b82f6); padding:1px 6px; border-radius:3px 3px 0 0; white-space:nowrap; cursor:default; }
+.sheetedit-connbox { border-color:var(--sheetedit-muted); background:color-mix(in srgb, var(--sheetedit-muted) 5%, transparent); }
+.sheetedit-connbox .sheetedit-pivottag { background:var(--sheetedit-muted); color:var(--sheetedit-bg); }
 .sheetedit-shapelayer { position:absolute; pointer-events:none; z-index:2; }
 .sheetedit-shapelayer-inner { position:absolute; inset:0; }
 .sheetedit-shapebox { position:absolute; }
@@ -924,6 +932,10 @@ resize:none;
 .sheetedit-ctrl-toggle { cursor:pointer; }
 .sheetedit-ctrl-toggle.pressed { background:var(--sheetedit-accent); color:var(--sheetedit-accent-fg); border-color:var(--sheetedit-accent); }
 .sheetedit-ctrl-image { width:100%; height:100%; object-fit:contain; display:block; }
+.sheetedit-ctrl-foreign { position:relative; width:100%; height:100%; box-sizing:border-box; border:1px dashed var(--sheetedit-muted);
+background:var(--sheetedit-cell-bg); display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.sheetedit-ctrl-foreign img { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; }
+.sheetedit-ctrl-foreign span { position:relative; font:11px/1.2 system-ui,sans-serif; color:var(--sheetedit-cell-fg); background:color-mix(in srgb, var(--sheetedit-cell-bg) 80%, transparent); padding:0 3px; }
 .sheetedit-ctrl-grid {
 width:100%; height:100%; box-sizing:border-box; overflow:auto; border-radius:3px;
 background:var(--sheetedit-cell-bg); color:var(--sheetedit-cell-fg); border:1px solid var(--sheetedit-head-border);

@@ -86,12 +86,55 @@ function dashAttr(dash: string | undefined, sw: number): string {
   return pattern ? ` stroke-dasharray="${pattern.map((n) => n * sw).join(" ")}"` : "";
 }
 
+/** A CSS font-family list for a shape's own typeface, falling back to the grid's sans-serif. */
+function cssFamily(face: string | undefined): string {
+  return face ? `'${face.replace(/['"\\;<>&]/g, "")}',sans-serif` : "sans-serif";
+}
+
+/** WordArt's text paint as CSS: a gradient clipped to the glyphs, an outline, a shadow. */
+function wordArtCss(sh: SheetShape): string[] {
+  const fx = sh.wordArt;
+  if (!fx) return [];
+  const out: string[] = [];
+  if (fx.gradient?.stops.length) {
+    // CSS measures a gradient's angle clockwise from north, DrawingML from east.
+    const stops = fx.gradient.stops.map((s) => `${s.color} ${Math.round(s.pos * 100)}%`).join(",");
+    out.push(`background:linear-gradient(${fx.gradient.angle + 90}deg,${stops})`, "-webkit-background-clip:text", "background-clip:text", "color:transparent");
+  } else if (fx.noFill) out.push("color:transparent");
+  if (fx.outline) out.push(`-webkit-text-stroke:${fx.outlineWidth ?? 1}px ${fx.outline}`, "paint-order:stroke fill");
+  if (fx.shadow) out.push(`text-shadow:2px 2px 2px ${fx.shadow}`);
+  return out;
+}
+
+/**
+ * The path an arched WordArt warp lays its text along, or undefined for a warp drawn plain.
+ * The arch family is approximated by an elliptical arc; waves, bulges and slants stay flat.
+ */
+function warpArc(warp: string, w: number, h: number, fs: number): string | undefined {
+  // The glyphs sit above the path (or hang below an inverted arch), so the arc leaves them room.
+  const px = w * 0.05;
+  if (warp === "textArchUp" || warp === "textArchUpPour") {
+    const y = h * 0.95, ry = Math.max(4, y - fs);
+    return `M${px},${y} A${w / 2 - px},${ry} 0 0 1 ${w - px},${y}`;
+  }
+  if (warp === "textArchDown" || warp === "textArchDownPour") {
+    const y = fs, ry = Math.max(4, h * 0.95 - fs);
+    return `M${px},${y} A${w / 2 - px},${ry} 0 0 0 ${w - px},${y}`;
+  }
+  if (warp === "textCircle" || warp === "textCirclePour") {
+    const rx = Math.max(4, w / 2 - fs), ry = Math.max(4, h / 2 - fs);
+    return `M${w / 2},${h / 2 + ry} A${rx},${ry} 0 1 1 ${w / 2 + 0.01},${h / 2 + ry}`;
+  }
+  return undefined;
+}
+
 /** Build the SVG markup for one shape at the given pixel size. */
 export function shapeSvg(sh: SheetShape, w: number, h: number): string {
   const grad = sh.fillGradient?.stops.length ? gradientDef(sh.fillGradient) : undefined;
   const fill = grad?.url ?? sh.fill ?? "none";
   const fillOp = sh.fillOpacity != null ? ` fill-opacity="${sh.fillOpacity}"` : "";
-  const stroke = sh.stroke ?? (sh.fill ? "none" : "#000000");
+  // WordArt is text on an invisible box: no fill and no outline means none, not a default border.
+  const stroke = sh.stroke ?? (sh.fill || sh.wordArt ? "none" : "#000000");
   const sw = sh.strokeWidth ?? 1;
   const dash = dashAttr(sh.dash, sw);
   const inset = sw / 2; // keep the stroke inside the box
@@ -152,7 +195,19 @@ export function shapeSvg(sh: SheetShape, w: number, h: number): string {
     }
   }
   let label = "";
-  if (sh.text && sh.geom !== "line") {
+  const size = Math.max(6, Math.min(h * 0.45, (sh.textSize ?? 18) * 1.333));
+  const arc = sh.text && sh.wordArt?.warp ? warpArc(sh.wordArt.warp, w, h, size) : undefined;
+  if (sh.text && sh.geom !== "line" && arc) {
+    // An arched WordArt: the text runs along the arc its warp names, centred on it.
+    const fx = sh.wordArt!;
+    const id = `sheetedit-warp-${++gradSeq}`;
+    const tg = fx.gradient ? gradientDef(fx.gradient) : undefined;
+    const paint = fx.noFill ? "none" : tg?.url ?? sh.textColor ?? "#000000";
+    const outline = fx.outline ? ` stroke="${fx.outline}" stroke-width="${fx.outlineWidth ?? 1}" paint-order="stroke"` : "";
+    const esc = sh.text.replace(/\n/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const font = `${sh.textItalic ? "italic " : ""}${sh.textBold ? "bold " : ""}${size}px ${cssFamily(sh.textFont)}`;
+    label = `${tg?.def ?? ""}<defs><path id="${id}" d="${arc}"/></defs><text class="sheetedit-shapetext" style="font:${font}" fill="${paint}"${outline}><textPath href="#${id}" startOffset="50%" text-anchor="middle">${esc}</textPath></text>`;
+  } else if (sh.text && sh.geom !== "line") {
     // The text goes in a foreignObject rather than an <svg:text>: a single text node cannot wrap
     // and cannot hold the shape's paragraphs, so a label longer than its box was drawn as one
     // line running out of both sides of it. HTML in the box wraps, keeps the line breaks, and
@@ -163,7 +218,8 @@ export function shapeSvg(sh: SheetShape, w: number, h: number): string {
       "width:100%", "height:100%", "box-sizing:border-box", "padding:2px 5px",
       "display:flex", "flex-direction:column", `justify-content:${justify}`,
       `text-align:${sh.textAlign ?? "center"}`, "white-space:pre-wrap", "overflow-wrap:break-word",
-      `font:${sh.textSize ?? 9.75}pt sans-serif`, "line-height:1.25", `color:${sh.textColor ?? "#000000"}`,
+      `font:${sh.textItalic ? "italic " : ""}${sh.textBold ? "bold " : ""}${sh.textSize ?? 9.75}pt ${cssFamily(sh.textFont)}`, "line-height:1.25", `color:${sh.textColor ?? "#000000"}`,
+      ...wordArtCss(sh),
     ].join(";");
     label = `<foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml" class="sheetedit-shapetext" style="${style}">${esc}</div></foreignObject>`;
   }
@@ -378,8 +434,15 @@ export function setupShapeLayer(deps: ShapeLayerDeps): {
         w = Math.max(1, sh.within.w * bw);
         h = Math.max(1, sh.within.h * bh);
       }
+      // A SmartArt part is laid out in the diagram's own frame, at the size the diagram drew it.
+      if (sh.inFrame) {
+        x += sh.inFrame.x;
+        y += sh.inFrame.y;
+        w = Math.max(1, sh.inFrame.w);
+        h = Math.max(1, sh.inFrame.h);
+      }
       const box = document.createElement("div");
-      box.className = "sheetedit-shapebox" + (editable ? " editable" : "") + (sh === selected ? " selected" : "");
+      box.className = "sheetedit-shapebox" + (editable && !sh.readOnly ? " editable" : "") + (sh === selected ? " selected" : "");
       box.style.left = `${x}px`;
       box.style.top = `${y}px`;
       box.style.width = `${w}px`;
@@ -397,7 +460,7 @@ export function setupShapeLayer(deps: ShapeLayerDeps): {
         box.classList.add("macro");
         box.title = `${deps.macroTitle ?? ""} ${sh.macro}`.trim();
       }
-      if (editable) {
+      if (editable && !sh.readOnly) {
         const handle = document.createElement("div");
         handle.className = "sheetedit-shape-resize";
         box.appendChild(handle);

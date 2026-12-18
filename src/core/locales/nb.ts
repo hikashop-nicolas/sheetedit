@@ -558,6 +558,13 @@ const nb: Record<string, string> = {
   sheetDefaultName: "Ark{n}",
   importedHtmlNotice: "Denne filen er en eksportert nettside, ikke en ekte Excel-arbeidsbok. Når du lagrer, skrives den som {format}.",
   importedXmlNotice: "Denne filen er et Excel 2003 XML-regneark. Når du lagrer, skrives den som {format}.",
+  oleObject: "Innebygd objekt: {name}",
+  activeXForeign: "ActiveX-kontroll {name} ({clsid}): beholdes som den er, kjøres ikke her",
+  dataConnectionTip: "Eksterne data fra {kind}, tilkobling {name}: beholdes, oppdateres ikke her",
+  dvRawRule: "Valideringsregel beholdes slik den er skrevet, kontrolleres ikke her: {rule}",
+  noteNth: "Notat {n}",
+  noteNew: "Nytt notat",
+  xlsKeepsOlePictures: "Denne .xls-filen inneholder {n} innebygde objekter: når du lagrer, beholdes hvert av dem bare som bildet sitt.",
 };
 
 export default nb;

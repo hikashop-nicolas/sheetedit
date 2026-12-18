@@ -1,4 +1,5 @@
 import { parseXmlOpt, type Sheet, type ShapeGeom, type ShapeGradient, type SheetShape } from "../../core/model";
+import type { ChartAnchor } from "../../core/chart-model";
 import { anchorOf, relMap, resolvePart } from "./chart-read";
 
 // Read the drawing shapes on a worksheet: sheet rels -> drawingN.xml -> each <xdr:sp> (auto shape)
@@ -173,12 +174,32 @@ export function readShapeStyleScheme(file: Uint8Array | undefined): ShapeStyleSc
   return { fills: listOf("fillStyleLst"), lines: listOf("lnStyleLst") };
 }
 
+/** The preset colour names a shadow or a SmartArt part most often uses (ECMA-376 20.1.10.47). */
+const PRESET_COLORS: Record<string, string> = {
+  black: "#000000", white: "#ffffff", red: "#ff0000", green: "#008000", blue: "#0000ff", yellow: "#ffff00",
+  gray: "#808080", grey: "#808080", darkGray: "#a9a9a9", lightGray: "#d3d3d3", silver: "#c0c0c0", orange: "#ffa500",
+};
+
+/** <a:scrgbClr r g b> in thousandths of a percent of linear light, back to sRGB hex. */
+function scrgb(clr: Element): string {
+  const ch = (a: string): string => {
+    const lin = Math.max(0, Math.min(1, Number(clr.getAttribute(a) ?? 0) / 100000));
+    const s = lin <= 0.0031308 ? lin * 12.92 : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055;
+    return Math.round(s * 255).toString(16).padStart(2, "0");
+  };
+  return `#${ch("r")}${ch("g")}${ch("b")}`;
+}
+
 /** One <a:srgbClr>/<a:schemeClr> resolved, with its transforms applied. `phClr` is the placeholder
     a theme recipe uses for whatever colour the shape's style names. */
 function colorOfClr(clr: Element | undefined, theme: Record<string, string>, phClr?: string): string | undefined {
   if (!clr) return undefined;
   const val = clr.getAttribute("val") ?? "";
-  const base = clr.localName === "srgbClr" ? `#${val}` : val === "phClr" ? phClr : theme[val];
+  const base = clr.localName === "srgbClr" ? `#${val}`
+    : clr.localName === "prstClr" ? PRESET_COLORS[val]
+    : clr.localName === "sysClr" ? (clr.getAttribute("lastClr") ? `#${clr.getAttribute("lastClr")}` : undefined)
+    : clr.localName === "scrgbClr" ? scrgb(clr)
+    : val === "phClr" ? phClr : theme[val];
   return base ? transformColor(base, clr) : undefined;
 }
 
@@ -208,7 +229,7 @@ function paintOf(el: Element | undefined, theme: Record<string, string>, phClr?:
     return { color: stops[0]!.color, gradient: stops.length > 1 ? { angle, stops } : undefined };
   }
   // solidFill, or an element that simply wraps a colour (a style ref, an <a:ln>).
-  const clr = Array.from(el.children).find((c) => c.localName === "srgbClr" || c.localName === "schemeClr");
+  const clr = Array.from(el.children).find((c) => /^(srgb|scheme|prst|sys|scrgb)Clr$/.test(c.localName));
   const color = colorOfClr(clr, theme, phClr);
   if (!color) return undefined;
   // <a:alpha val="68000"> is a 68% opaque fill: a watermark laid over the grid has to let the
@@ -254,6 +275,152 @@ function withinGroup(grp: Element, sp: Element): { x: number; y: number; w: numb
   return { x: (ox - bx) / bw, y: (oy - by) / bh, w: ow / bw, h: oh / bh };
 }
 
+/** One <xdr:sp>/<xdr:cxnSp> (or a SmartArt <dsp:sp>, which shares its children) as a shape. */
+/**
+ * WordArt: text drawn with effects of its own (ECMA-376 20.1.10.76 prstTxWarp, and an <a:rPr>
+ * carrying <a:ln>, a gradient or no fill at all). Undefined for ordinary shape text.
+ */
+function textEffectsOf(rPr: Element | undefined, bodyPr: Element | undefined, theme: Record<string, string>): SheetShape["wordArt"] {
+  const fx: NonNullable<SheetShape["wordArt"]> = {};
+  const warp = bodyPr ? kid(bodyPr, "prstTxWarp")?.getAttribute("prst") : undefined;
+  // Any prstTxWarp marks WordArt, textNoShape (no warp) included: it is text on an invisible box.
+  if (warp) fx.warp = warp;
+  if (rPr) {
+    const ln = kid(rPr, "ln");
+    if (ln && !kid(ln, "noFill")) {
+      const color = paintOf(kid(ln, "solidFill") ?? kid(ln, "gradFill"), theme)?.color;
+      if (color) {
+        fx.outline = color;
+        const w = Number(ln.getAttribute("w") ?? 0);
+        if (w > 0) fx.outlineWidth = Math.max(0.5, Math.round((w / 12700) * 1.333 * 10) / 10);
+      }
+    }
+    const grad = kid(rPr, "gradFill") ? paintOf(kid(rPr, "gradFill"), theme)?.gradient : undefined;
+    if (grad) fx.gradient = grad;
+    if (kid(rPr, "noFill")) fx.noFill = true;
+    const shadow = descend(rPr, "outerShdw")[0];
+    const shColor = shadow ? colorOfClr(Array.from(shadow.children).find((c) => /Clr$/.test(c.localName)), theme) : undefined;
+    if (shColor) fx.shadow = shColor;
+  }
+  return Object.keys(fx).length ? fx : undefined;
+}
+
+function shapeOf(sp: Element, anchor: ChartAnchor, theme: Record<string, string>, styleScheme?: ShapeStyleScheme): SheetShape {
+  const spPr = kid(sp, "spPr");
+  const prst = spPr ? kid(spPr, "prstGeom")?.getAttribute("prst") ?? null : null;
+  const noFill = spPr ? !!kid(spPr, "noFill") : false;
+  // The shape's own paint wins; a shape that states none falls back to its <xdr:style> refs.
+  const style = kid(sp, "style");
+  const ownFill = spPr ? paintOf(kid(spPr, "solidFill") ?? kid(spPr, "gradFill"), theme) : undefined;
+  const styleFill = style && styleScheme ? styleRefPaint(kid(style, "fillRef"), styleScheme.fills, theme) : undefined;
+  const paint = noFill ? undefined : ownFill ?? styleFill;
+  const fill = paint?.color;
+  const ln = spPr ? kid(spPr, "ln") : undefined;
+  const styleStroke = style && styleScheme ? styleRefPaint(kid(style, "lnRef"), styleScheme.lines, theme) : undefined;
+  const stroke = colorFrom(ln ? kid(ln, "solidFill") : undefined, theme) ?? (ln && kid(ln, "noFill") ? undefined : styleStroke?.color);
+  const lw = ln?.getAttribute("w");
+  // Text: one line per <a:p>. Joining every <a:t> in the shape ran the paragraphs together,
+  // so a two-line label came out as one line that then had to be clipped.
+  const body = descend(sp, "txBody")[0];
+  const paras = body ? Array.from(body.children).filter((c) => c.localName === "p") : [];
+  const txt = paras
+    .map((para) => descend(para, "t").map((t) => t.textContent ?? "").join(""))
+    .join("\n")
+    .replace(/\n+$/, "");
+  const bodyPr = body ? kid(body, "bodyPr") : undefined;
+  const anchor2 = bodyPr?.getAttribute("anchor");
+  const algn = paras.map((para) => kid(para, "pPr")?.getAttribute("algn")).find(Boolean);
+  const xfrm = spPr ? kid(spPr, "xfrm") : undefined;
+  // <a:avLst><a:gd name="adj1" fmla="val 112661"/>: where an elbow turns, in 1000ths of a
+  // percent of the run between its ends.
+  // <a:ext cx cy> is the shape's size before any rotation, in EMU (1px = 9525).
+  const extEl = xfrm ? kid(xfrm, "ext") : undefined;
+  const extW = Number(extEl?.getAttribute("cx") ?? 0) / 9525;
+  const extH = Number(extEl?.getAttribute("cy") ?? 0) / 9525;
+  const ext = extW > 0 && extH > 0 ? { w: extW, h: extH } : undefined;
+  const gd = spPr ? descend(spPr, "gd").find((g) => g.getAttribute("name") === "adj1") : undefined;
+  const adjVal = Number(/val\s+(-?\d+)/.exec(gd?.getAttribute("fmla") ?? "")?.[1] ?? NaN);
+  const adj = Number.isFinite(adjVal) ? adjVal / 100000 : undefined;
+  const rPr = descend(sp, "r")[0] ? kid(descend(sp, "r")[0], "rPr") : undefined;
+  const styleText = style ? colorFrom(kid(style, "fontRef"), theme) : undefined;
+  const textPaint = rPr ? paintOf(kid(rPr, "solidFill") ?? kid(rPr, "gradFill"), theme) : undefined;
+  const fx = rPr || bodyPr ? textEffectsOf(rPr, bodyPr, theme) : undefined;
+  // The colour read, so a writer can tell whether the user changed it.
+  const effects = fx ? { ...fx, ...(textPaint?.color ? { color: textPaint.color } : {}) } : undefined;
+  const typeface = rPr ? kid(rPr, "latin")?.getAttribute("typeface") : undefined;
+  return {
+    geom: geomOf(prst),
+    preset: prst ?? undefined,
+    anchor,
+    fill,
+    ...(paint?.gradient ? { fillGradient: paint.gradient } : {}),
+    stroke,
+    strokeWidth: lw ? Math.max(1, Math.round(Number(lw) / 9525)) : undefined,
+    text: txt || undefined,
+    ...(algn === "ctr" ? { textAlign: "center" as const } : algn === "r" ? { textAlign: "right" as const } : algn === "l" || algn === "just" ? { textAlign: "left" as const } : {}),
+    ...(anchor2 === "t" ? { textValign: "top" as const } : anchor2 === "b" ? { textValign: "bottom" as const } : anchor2 === "ctr" ? { textValign: "middle" as const } : {}),
+    ...(ln && kid(ln, "headEnd")?.getAttribute("type") ? { headEnd: kid(ln, "headEnd")!.getAttribute("type")! } : {}),
+    ...(ln && kid(ln, "tailEnd")?.getAttribute("type") ? { tailEnd: kid(ln, "tailEnd")!.getAttribute("type")! } : {}),
+    ...(xfrm?.getAttribute("flipH") === "1" ? { flipH: true } : {}),
+    ...(xfrm?.getAttribute("flipV") === "1" ? { flipV: true } : {}),
+    ...(Number(xfrm?.getAttribute("rot") ?? "0") ? { rotation: Number(xfrm!.getAttribute("rot")) / 60000 } : {}),
+    ...(ext ? { extent: ext } : {}),
+    ...(ln && kid(ln, "prstDash")?.getAttribute("val") ? { dash: kid(ln, "prstDash")!.getAttribute("val")! } : {}),
+    ...(paint?.opacity != null ? { fillOpacity: paint.opacity } : {}),
+    ...(adj != null ? { adjust: adj } : {}),
+    ...(sp.getAttribute("macro") ? { macro: sp.getAttribute("macro")! } : {}),
+    textColor: textPaint?.color ?? styleText,
+    ...(rPr?.getAttribute("b") === "1" ? { textBold: true } : {}),
+    ...(rPr?.getAttribute("i") === "1" ? { textItalic: true } : {}),
+    // "+mn-lt" and kin name the theme's fonts by role; only a literal family is worth passing on.
+    ...(typeface && !typeface.startsWith("+") ? { textFont: typeface } : {}),
+    ...(effects ? { wordArt: effects } : {}),
+    ...(Number(rPr?.getAttribute("sz") ?? 0) ? { textSize: Number(rPr!.getAttribute("sz")) / 100 } : {}),
+  };
+}
+
+const DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+
+/**
+ * A SmartArt diagram, drawn from the drawing Excel caches beside its data (diagrams/drawingN.xml,
+ * dsp: shapes laid out in the frame's own EMU space). The data part names that cache through
+ * <dsp:dataModelExt relId>, a relationship of the sheet's drawing part. A diagram with no cache
+ * (a file from a producer that only writes the data) draws nothing rather than a guess.
+ */
+function smartArtShapes(
+  anchorEl: Element, anchor: ChartAnchor, files: Record<string, Uint8Array>, drawPath: string,
+  theme: Record<string, string>, styleScheme?: ShapeStyleScheme,
+): SheetShape[] {
+  const gd = descend(anchorEl, "graphicData")[0];
+  if (!gd || gd.getAttribute("uri") !== DIAGRAM_URI) return [];
+  const relIds = descend(gd, "relIds")[0];
+  const dm = relIds ? Array.from(relIds.attributes).find((a) => a.localName === "dm")?.value : undefined;
+  const drawRels = relMap(files, drawPath.replace(/drawings\/(drawing[^/]+\.xml)$/i, "drawings/_rels/$1.rels"));
+  const base = drawPath.replace(/\/[^/]+$/, "");
+  const dataPath = dm && drawRels.byId.has(dm) ? resolvePart(base, drawRels.byId.get(dm)!) : undefined;
+  const dataDoc = dataPath && files[dataPath] ? parseXmlOpt(files[dataPath]) : undefined;
+  const cacheRel = dataDoc ? descend(dataDoc.documentElement, "dataModelExt")[0]?.getAttribute("relId") : undefined;
+  let cachePath = cacheRel && drawRels.byId.has(cacheRel) ? resolvePart(base, drawRels.byId.get(cacheRel)!) : undefined;
+  // Some writers leave the ext out: the cache is then the diagramDrawing part numbered like the data.
+  if (!cachePath && dataPath) {
+    const n = /data(\d+)\.xml$/i.exec(dataPath)?.[1];
+    const hit = drawRels.byType.find((r) => /diagramDrawing$/i.test(r.type) && new RegExp(`drawing${n}\\.xml$`, "i").test(r.target));
+    if (hit) cachePath = resolvePart(base, hit.target);
+  }
+  const cache = cachePath && files[cachePath] ? parseXmlOpt(files[cachePath]) : undefined;
+  if (!cache) return [];
+  const out: SheetShape[] = [];
+  for (const sp of descend(cache.documentElement, "sp")) {
+    const xfrm = descend(sp, "xfrm")[0];
+    const off = xfrm ? kid(xfrm, "off") : undefined, ext = xfrm ? kid(xfrm, "ext") : undefined;
+    const n = (el: Element | undefined, a: string): number => Number(el?.getAttribute(a) ?? NaN) / 9525;
+    const box = { x: n(off, "x"), y: n(off, "y"), w: n(ext, "cx"), h: n(ext, "cy") };
+    if (!Object.values(box).every(Number.isFinite) || box.w <= 0 || box.h <= 0) continue;
+    out.push({ ...shapeOf(sp, anchor, theme, styleScheme), inFrame: box, readOnly: true, drawingPath: drawPath });
+  }
+  return out;
+}
+
 /** Populate sheet.shapes from the worksheet's drawing parts. */
 export function readShapes(
   sheet: Sheet,
@@ -270,7 +437,12 @@ export function readShapes(
     if (!drawDoc) continue;
     const anchorEls = Array.from(drawDoc.documentElement.children).filter((e) => /Anchor$/.test(e.localName));
     anchorEls.forEach((anchorEl, anchorIndex) => {
-      if (descend(anchorEl, "pic")[0] || descend(anchorEl, "graphicFrame")[0]) return;
+      if (descend(anchorEl, "pic")[0]) return;
+      if (descend(anchorEl, "graphicFrame")[0]) {
+        const anchor = anchorOf(anchorEl);
+        if (anchor) out.push(...smartArtShapes(anchorEl, anchor, files, drawPath, theme, styleScheme));
+        return;
+      }
       const anchor = anchorOf(anchorEl);
       if (!anchor) return;
       // A group holds several shapes in one anchor, each placed in the group's own child
@@ -281,66 +453,8 @@ export function readShapes(
         : [descend(anchorEl, "sp")[0] ?? descend(anchorEl, "cxnSp")[0]].filter(Boolean);
       for (const sp of shapes as Element[]) {
       const within = grp ? withinGroup(grp, sp) : undefined;
-      const spPr = kid(sp, "spPr");
-      const prst = spPr ? kid(spPr, "prstGeom")?.getAttribute("prst") ?? null : null;
-      const noFill = spPr ? !!kid(spPr, "noFill") : false;
-      // The shape's own paint wins; a shape that states none falls back to its <xdr:style> refs.
-      const style = kid(sp, "style");
-      const ownFill = spPr ? paintOf(kid(spPr, "solidFill") ?? kid(spPr, "gradFill"), theme) : undefined;
-      const styleFill = style && styleScheme ? styleRefPaint(kid(style, "fillRef"), styleScheme.fills, theme) : undefined;
-      const paint = noFill ? undefined : ownFill ?? styleFill;
-      const fill = paint?.color;
-      const ln = spPr ? kid(spPr, "ln") : undefined;
-      const styleStroke = style && styleScheme ? styleRefPaint(kid(style, "lnRef"), styleScheme.lines, theme) : undefined;
-      const stroke = colorFrom(ln ? kid(ln, "solidFill") : undefined, theme) ?? (ln && kid(ln, "noFill") ? undefined : styleStroke?.color);
-      const lw = ln?.getAttribute("w");
-      // Text: one line per <a:p>. Joining every <a:t> in the shape ran the paragraphs together,
-      // so a two-line label came out as one line that then had to be clipped.
-      const body = descend(sp, "txBody")[0];
-      const paras = body ? Array.from(body.children).filter((c) => c.localName === "p") : [];
-      const txt = paras
-        .map((para) => descend(para, "t").map((t) => t.textContent ?? "").join(""))
-        .join("\n")
-        .replace(/\n+$/, "");
-      const bodyPr = body ? kid(body, "bodyPr") : undefined;
-      const anchor2 = bodyPr?.getAttribute("anchor");
-      const algn = paras.map((para) => kid(para, "pPr")?.getAttribute("algn")).find(Boolean);
-      const xfrm = spPr ? kid(spPr, "xfrm") : undefined;
-      // <a:avLst><a:gd name="adj1" fmla="val 112661"/>: where an elbow turns, in 1000ths of a
-      // percent of the run between its ends.
-      // <a:ext cx cy> is the shape's size before any rotation, in EMU (1px = 9525).
-      const extEl = xfrm ? kid(xfrm, "ext") : undefined;
-      const extW = Number(extEl?.getAttribute("cx") ?? 0) / 9525;
-      const extH = Number(extEl?.getAttribute("cy") ?? 0) / 9525;
-      const ext = extW > 0 && extH > 0 ? { w: extW, h: extH } : undefined;
-      const gd = spPr ? descend(spPr, "gd").find((g) => g.getAttribute("name") === "adj1") : undefined;
-      const adjVal = Number(/val\s+(-?\d+)/.exec(gd?.getAttribute("fmla") ?? "")?.[1] ?? NaN);
-      const adj = Number.isFinite(adjVal) ? adjVal / 100000 : undefined;
-      const rPr = descend(sp, "r")[0] ? kid(descend(sp, "r")[0], "rPr") : undefined;
-      const styleText = style ? colorFrom(kid(style, "fontRef"), theme) : undefined;
       out.push({
-        geom: geomOf(prst),
-        preset: prst ?? undefined,
-        anchor,
-        fill,
-        ...(paint?.gradient ? { fillGradient: paint.gradient } : {}),
-        stroke,
-        strokeWidth: lw ? Math.max(1, Math.round(Number(lw) / 9525)) : undefined,
-        text: txt || undefined,
-        ...(algn === "ctr" ? { textAlign: "center" as const } : algn === "r" ? { textAlign: "right" as const } : algn === "l" || algn === "just" ? { textAlign: "left" as const } : {}),
-        ...(anchor2 === "t" ? { textValign: "top" as const } : anchor2 === "b" ? { textValign: "bottom" as const } : anchor2 === "ctr" ? { textValign: "middle" as const } : {}),
-        ...(ln && kid(ln, "headEnd")?.getAttribute("type") ? { headEnd: kid(ln, "headEnd")!.getAttribute("type")! } : {}),
-        ...(ln && kid(ln, "tailEnd")?.getAttribute("type") ? { tailEnd: kid(ln, "tailEnd")!.getAttribute("type")! } : {}),
-        ...(xfrm?.getAttribute("flipH") === "1" ? { flipH: true } : {}),
-        ...(xfrm?.getAttribute("flipV") === "1" ? { flipV: true } : {}),
-        ...(Number(xfrm?.getAttribute("rot") ?? "0") ? { rotation: Number(xfrm!.getAttribute("rot")) / 60000 } : {}),
-        ...(ext ? { extent: ext } : {}),
-        ...(ln && kid(ln, "prstDash")?.getAttribute("val") ? { dash: kid(ln, "prstDash")!.getAttribute("val")! } : {}),
-        ...(paint?.opacity != null ? { fillOpacity: paint.opacity } : {}),
-        ...(adj != null ? { adjust: adj } : {}),
-        ...(sp.getAttribute("macro") ? { macro: sp.getAttribute("macro")! } : {}),
-        textColor: colorFrom(rPr ? kid(rPr, "solidFill") : undefined, theme) ?? styleText,
-        ...(Number(rPr?.getAttribute("sz") ?? 0) ? { textSize: Number(rPr!.getAttribute("sz")) / 100 } : {}),
+        ...shapeOf(sp, anchor, theme, styleScheme),
         ...(within ? { within } : {}),
         drawingPath: drawPath,
         // A grouped shape is drawn but not written back: its place is inside the group, and the
