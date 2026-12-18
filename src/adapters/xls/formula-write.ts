@@ -16,6 +16,8 @@ export interface CompileEnv {
   addinFunc(name: string): { ixti: number; index: number };
   /** 1-based NAME index of the function name record for a future / user-defined function. */
   funcName(name: string): number;
+  /** True for a user-defined function the book declares under exactly this spelling (a "Sum" macro). */
+  isUdf?(name: string): boolean;
   /** NameX target for an external workbook's defined name ([n]!Name). */
   externName(book: number, name: string): { ixti: number; index: number };
   /** NameX target for a name scoped to another sheet (Sheet!Name). */
@@ -108,6 +110,9 @@ export function tokenize(src: string, bigGrid = false): Tok[] {
       i += ref[0].length;
       continue;
     }
+    // An external book's quoted item ([2]!'BRISA.IS,GLOT,1,0,2,'), as DDE links name theirs.
+    const item = /^\[\d+\]!'(?:[^']|'')*'/.exec(rest);
+    if (item && operandAllowed) { out.push({ t: "name", v: item[0] }); i += item[0].length; continue; }
     const word = new RegExp(`^(${PREFIX})?[A-Za-z_\\\\\\u00a1-\\uffff][A-Za-z0-9_.\\u00a1-\\uffff]*`).exec(rest);
     if (word) {
       const w = word[0];
@@ -311,6 +316,20 @@ export function compileFormula(text: string, env: CompileEnv, top: Ctx = "V"): {
     if (area) { o.u16(area[0].row); o.u16(area[1].row); o.u16(colWord(area[0])); o.u16(colWord(area[1])); }
     else { o.u16(one!.row); o.u16(colWord(one!)); }
   };
+  // [n]!Name is an external workbook's name; Sheet!Name a name scoped to another sheet.
+  const qualifiedName = (text: string, c: Ctx): void => {
+    const q = /^\[(\d+)\]!'((?:[^']|'')*)'$/.exec(text);
+    if (q) {
+      const t = env.externName(Number(q[1]), q[2]!.replace(/''/g, "'"));
+      o.u8(cls(0x39, c)); o.u16(t.ixti); o.u16(t.index); o.u16(0);
+      return;
+    }
+    const bang = text.lastIndexOf("!");
+    const nm = text.slice(bang + 1), prefix = unquote(text.slice(0, bang));
+    const ext = /^\[(\d+)\]$/.exec(prefix);
+    const target = ext ? env.externName(Number(ext[1]), nm) : env.sheetName(prefix, nm);
+    o.u8(cls(0x39, c)); o.u16(target.ixti); o.u16(target.index); o.u16(0);
+  };
   const emit = (n: Node, c: Ctx): void => {
     switch (n.k) {
       case "num":
@@ -336,11 +355,7 @@ export function compileFormula(text: string, env: CompileEnv, top: Ctx = "V"): {
         const bang = n.v.lastIndexOf("!");
         const nm = bang >= 0 ? n.v.slice(bang + 1) : n.v;
         if (bang < 0) { o.u8(cls(0x23, c)); o.u16(env.nameIndex(nm)); o.u16(0); return; }
-        // [n]!Name is an external workbook's name; Sheet!Name a name scoped to another sheet.
-        const prefix = unquote(n.v.slice(0, bang));
-        const ext = /^\[(\d+)\]$/.exec(prefix);
-        const target = ext ? env.externName(Number(ext[1]), nm) : env.sheetName(prefix, nm);
-        o.u8(cls(0x39, c)); o.u16(target.ixti); o.u16(target.index); o.u16(0);
+        qualifiedName(n.v, c);
         return;
       }
       case "paren": emit(n.a, c); o.u8(0x15); return;
@@ -381,10 +396,13 @@ export function compileFormula(text: string, env: CompileEnv, top: Ctx = "V"): {
         };
         let idx = ftabIndex(name);
         if (idx != null && idx >= 380) idx = undefined;
+        // A macro spelled like a built-in ("Sum") stays the macro; built-ins are stored upper case.
+        if (idx != null && raw !== name && env.isUdf?.(raw)) idx = undefined;
         const retCls: Ctx = c === "R" && !REF_RESULT.has(name) ? "V" : c;
-        if (idx == null) {
+        if (idx == null || raw.includes("!")) {
           // Add-in, future or user-defined function: PtgFuncVar(255) whose first argument names it.
-          if (ATP.test(name)) {
+          if (raw.includes("!")) qualifiedName(raw, "R"); // [1]!Macro(...): a function in another book
+          else if (ATP.test(name)) {
             const ext = env.addinFunc(name);
             o.u8(cls(0x39, "R")); o.u16(ext.ixti); o.u16(ext.index); o.u16(0);
           } else { o.u8(0x23); o.u16(env.funcName(raw)); o.u16(0); }

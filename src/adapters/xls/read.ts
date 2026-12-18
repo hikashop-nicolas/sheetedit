@@ -186,7 +186,9 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
           const pos = c.u32();
           const state = c.u8() & 3;
           const type = c.u8();
-          const name = readString(c, biff, 1);
+          let name = readString(c, biff, 1);
+          // A nameless sheet (Excel never writes one) gets the name Excel would give it.
+          if (!name.trim()) for (let k = bound.length + 1; ; k++) { name = (type === 2 ? "Chart" : "Sheet") + k; if (!bound.some((x) => x.name === name)) break; }
           bound.push({ name, pos, state, type });
           break;
         }
@@ -255,16 +257,30 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
   // Sheet names for formulas follow BOUNDSHEET order, charts included.
   const allNames = bound.map((b) => b.name);
   const ctxBase = makeContext(book, allNames, names5);
+  let damaged: string | undefined;
   if (asSingle) {
     const sh = newSheet("Sheet1", 0);
     readSheet(stream, 0, sh, book, ctxBase, blips, true);
     book.sheets.push(sh);
   } else {
+    // A BOUNDSHEET offset a few bytes off its BOF (damage) is moved onto the BOF nearby.
+    const isBof = (p: number): boolean => p >= 0 && p + 4 <= stream.length && BOF_TYPES.has(stream[p]! | (stream[p + 1]! << 8)) && (stream[p + 2]! | (stream[p + 3]! << 8)) >= 4;
+    const claimed = new Set(bound.filter((b) => isBof(b.pos)).map((b) => b.pos));
+    // Only a BOF of the sheet's own kind (worksheet or chart sheet) no other sheet points at.
+    const free = (p: number, type: number): boolean => isBof(p) && !claimed.has(p) && (stream[p + 6]! | (stream[p + 7]! << 8)) === (type === 2 ? 0x20 : 0x10);
+    for (const b of bound) {
+      if (isBof(b.pos)) continue;
+      for (let d = 1; d <= 64; d++) {
+        const p = free(b.pos - d, b.type) ? b.pos - d : free(b.pos + d, b.type) ? b.pos + d : -1;
+        if (p >= 0) { b.pos = p; claimed.add(p); break; }
+      }
+    }
     for (const [bi, b] of bound.entries()) {
-      if (b.type === 2 && biff >= 8 && b.pos > 0 && b.pos < stream.length) {
+      if (b.type === 2 && biff >= 5 && b.pos > 0 && b.pos < stream.length) {
         // A chart sheet: one chart filling the sheet.
         const recs = chartRecords(stream, b.pos);
-        const chart = readChart(recs, chartEnv(book, ctxBase));
+        let chart: XlsChart | null = null;
+        try { chart = readChart(recs, chartEnv(book, ctxBase)); } catch { /* unreadable: skipped below */ }
         if (chart) {
           const sh = newSheet(b.name, b.state);
           sh.boundIndex = bi;
@@ -277,14 +293,20 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
         }
       }
       if (b.type !== 0 && b.type !== 1) { book.skippedSheets.push(b.name); continue; }
-      if (b.pos <= 0 || b.pos >= stream.length) throw new Error(`damaged .xls: sheet "${b.name}" points outside the stream`);
+      // A damaged sheet is left out (and named in the warnings) while the others still open.
+      if (b.pos <= 0 || b.pos >= stream.length) { damaged ??= `damaged .xls: sheet "${b.name}" points outside the stream`; book.skippedSheets.push(b.name); continue; }
       const sh = newSheet(b.name, b.state);
       sh.boundIndex = bi;
-      readSheet(stream, b.pos, sh, book, ctxBase, blips, false);
+      try { readSheet(stream, b.pos, sh, book, ctxBase, blips, false); } catch (e) {
+        if (!/^damaged \.xls/.test((e as Error).message)) throw e;
+        damaged ??= (e as Error).message;
+        book.skippedSheets.push(b.name);
+        continue;
+      }
       book.sheets.push(sh);
     }
   }
-  if (!book.sheets.length) throw new Error(book.skippedSheets.length ? "this .xls holds only chart sheets, which sheetedit cannot open" : "damaged .xls: no worksheet found");
+  if (!book.sheets.length) throw new Error(damaged ?? (book.skippedSheets.length ? "this .xls holds only chart sheets, which sheetedit cannot open" : "damaged .xls: no worksheet found"));
   for (const n of book.names) {
     if (!n.rgce || biff < 5) continue;
     n.formula = decodeFormula(n.rgce, n.rgcb, { ...ctxBase, row: 0, col: 0 }) ?? undefined;
@@ -360,7 +382,9 @@ function makeContext(book: XlsBook, sheetNames: string[], names5: { sheet: strin
       const nm = (sb.names[i - 1] ?? "#NAME?").replace(/^_xlfn\./, "");
       if (sb.kind === "external") {
         const ext = book.supbooks.filter((s) => s.kind === "external").indexOf(sb) + 1;
-        return "[" + ext + "]!" + nm;
+        // A DDE item ("BRISA.IS,GLOT,1,0,2,") is quoted, so the formula still reads as one name.
+        const item = /^[A-Za-z_\\\u00a1-\uffff][A-Za-z0-9_.\u00a1-\uffff]*$/.test(nm) || nm === "#NAME?" ? nm : "'" + nm.replace(/'/g, "''") + "'";
+        return "[" + ext + "]!" + item;
       }
       return nm;
     },
@@ -865,7 +889,8 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
       // A truncated record is skipped.
     }
   }
-  if (!single && !started) throw new Error(`damaged .xls: sheet "${sh.name}" has no BOF`);
+  // A damaged BOF is tolerated when cells follow it; a sheet with neither is refused.
+  if (!single && !started && !sh.cells.size) throw new Error(`damaged .xls: sheet "${sh.name}" has no BOF`);
   // Shared and array formulas, now that every SHRFMLA / ARRAY record is known.
   const findIn = (list: typeof shared, r: number, c: number, anchorR: number, anchorC: number) =>
     list.find((s) => s.range.r1 === anchorR && s.range.c1 === anchorC) ?? list.find((s) => r >= s.range.r1 && r <= s.range.r2 && c >= s.range.c1 && c <= s.range.c2);
@@ -1005,6 +1030,7 @@ export function chartEnv(book: XlsBook, base: Omit<FormulaContext, "row" | "col"
     font: (i) => book.fonts[i < 4 ? i : i - 1],
     format: (i) => book.formats.get(i) ?? BUILTIN_FMT[i],
     color: (icv) => icvCss(book.palette, icv),
+    biff: book.biff,
   };
 }
 

@@ -1,4 +1,4 @@
-// BIFF8 chart substreams ([MS-XLS] 2.1.7.20 / 2.4 chart records) into sheetedit's chart model.
+// BIFF8 (and BIFF5) chart substreams ([MS-XLS] 2.1.7.20 / 2.4 chart records) into sheetedit's chart model.
 // The records nest through BEGIN / END; the series' data comes from their BRAI formulas, with the
 // SERIESDATA cells after the chart as the cache.
 import { type BiffRecord, Cursor, records } from "./biff";
@@ -13,7 +13,12 @@ export interface ChartEnv {
   font: (ifnt: number) => XlsFont | undefined;
   format: (ifmt: number) => string | undefined;
   color: (icv: number) => string | undefined;
+  /** BIFF version (5 keeps strings without a flags byte); 8 when left out. */
+  biff?: number;
 }
+
+// Set by readChart: BIFF8 strings carry a flags byte, BIFF5 ones are 8-bit only.
+let biff8 = true;
 
 /** A chart read from BIFF, before it is anchored: the model plus the chart's own size in points. */
 export interface XlsChart { model: Omit<ChartModel, "id" | "anchor">; width: number; height: number; autoTitle?: string }
@@ -63,7 +68,7 @@ function seriesText(r: CRec | undefined): string | undefined {
   const c = new Cursor({ data: r.data, conts: r.conts });
   c.u16();
   const cch = c.u8();
-  const flags = c.u8();
+  const flags = biff8 ? c.u8() : 0;
   return c.chars8(Math.min(cch, c.left), (flags & 1) === 1);
 }
 
@@ -88,7 +93,7 @@ function textStyle(r: CRec | undefined, env: ChartEnv, text?: CRec): ChartTextSt
     if (f.name) out.font = f.name;
   }
   // The TEXT record's own colour, unless it is automatic.
-  if (text && !(u16(text.data, 24) & 1)) out.color = env.color(u16(text.data, 26)) ?? rgbCss(text.data, 4);
+  if (text && !(u16(text.data, 24) & 1)) out.color = (text.data.length >= 28 ? env.color(u16(text.data, 26)) : undefined) ?? rgbCss(text.data, 4);
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -155,7 +160,7 @@ function seriesData(top: CRec[]): Map<number, (string | number | null)[][]> {
     if (!cur) continue;
     let v: string | number | null | undefined;
     if (r.type === 0x0203) v = f64(d, 6);
-    else if (r.type === 0x0204) { const c = new Cursor({ data: d, conts: r.conts }); c.skip(6); const n = c.u16(); const fl = c.u8(); v = c.chars8(Math.min(n, c.left), (fl & 1) === 1); }
+    else if (r.type === 0x0204) { const c = new Cursor({ data: d, conts: r.conts }); c.skip(6); const n = c.u16(); const fl = biff8 ? c.u8() : 0; v = c.chars8(Math.min(n, c.left), (fl & 1) === 1); }
     else if (r.type === 0x0201) v = null;
     else if (r.type === 0x0205) v = d[7] ? null : d[6] ?? 0;
     else continue;
@@ -168,8 +173,42 @@ function seriesData(top: CRec[]): Map<number, (string | number | null)[][]> {
   return out;
 }
 
+/** A BIFF5 chart from MS Graph keeps its data sheet as BIFF2 NUMBER / LABEL cells: read them as
+    the series caches (series by rows when as many rows hold numbers as there are series). */
+function graphData(top: CRec[], nSeries: number, cache: Map<number, (string | number | null)[][]>, names: string[]): void {
+  const grid = new Map<number, Map<number, string | number>>();
+  for (const r of [...top, ...top.filter((t) => t.type === 0x1052).flatMap((t) => t.kids ?? [])]) {
+    const d = r.data;
+    if ((r.type !== 0x0003 || d.length < 15) && (r.type !== 0x0004 || d.length < 8)) continue;
+    const row = u16(d, 0), col = u16(d, 2);
+    if (row > 4000 || col > 255) continue;
+    let v: string | number;
+    if (r.type === 0x0003) v = f64(d, 7);
+    else { const c = new Cursor({ data: d, conts: r.conts }); c.skip(8); v = c.chars8(Math.min(d[7]!, d.length - 8), false); }
+    if (!grid.has(row)) grid.set(row, new Map());
+    grid.get(row)!.set(col, v);
+  }
+  if (!grid.size || !nSeries) return;
+  const at = (r: number, c: number) => grid.get(r)?.get(c);
+  const rows = Math.max(...grid.keys()), cols = Math.max(...[...grid.values()].flatMap((m) => [...m.keys()]));
+  const numRows = [...grid.values()].filter((m) => [...m.values()].some((v) => typeof v === "number")).length;
+  const byRows = numRows === nSeries;
+  const n = byRows ? cols : rows;
+  const vals: (string | number | null)[][] = [], cats: (string | number | null)[][] = [];
+  for (let si = 0; si < nSeries; si++) {
+    const pick = (k: number, i: number) => (byRows ? at(k, i) : at(i, k)) ?? null;
+    vals.push(Array.from({ length: n }, (_, i) => pick(si + 1, i + 1)));
+    cats.push(Array.from({ length: n }, (_, i) => pick(0, i + 1)));
+    const nm = pick(si + 1, 0);
+    names.push(nm == null ? "" : String(nm));
+  }
+  cache.set(1, vals);
+  cache.set(2, cats);
+}
+
 /** Read one chart substream into the chart model. Returns null when it holds no plot. */
 export function readChart(recs: BiffRecord[], env: ChartEnv): XlsChart | null {
+  biff8 = (env.biff ?? 8) >= 8;
   const top = chartTree(recs);
   const chart = top.find((r) => r.type === 0x1002);
   if (!chart?.kids) return null;
@@ -241,6 +280,8 @@ export function readChart(recs: BiffRecord[], env: ChartEnv): XlsChart | null {
   const series: ChartSeries[] = [];
   let categories: ChartRef | undefined;
   const allSeries = kidsOf(chart, 0x1003);
+  const graphNames: string[] = [];
+  if (!cache.size && !biff8) graphData(top, kidsOf(chart, 0x1003).length, cache, graphNames);
   const valCache = cache.get(1) ?? [], catCache = cache.get(2) ?? [], bubCache = cache.get(3) ?? [];
   allSeries.forEach((sr, si) => {
     if (kid(sr, 0x104a)) return; // a trendline / error bar series belongs to its parent
@@ -256,7 +297,7 @@ export function readChart(recs: BiffRecord[], env: ChartEnv): XlsChart | null {
       return c?.length ? { cache: c } : undefined;
     };
     const s: ChartSeries = {
-      name: nameB?.formula ? { ref: nameB.formula } : text,
+      name: nameB?.formula ? { ref: nameB.formula } : text ?? (graphNames[si] || undefined),
       values: ref(at(1), valCache[si]) ?? { cache: [] },
     };
     const cat = ref(at(2), catCache[si]);
@@ -285,7 +326,7 @@ export function readChart(recs: BiffRecord[], env: ChartEnv): XlsChart | null {
         if (fw > 0) s.trendline.forward = fw;
         if (bw > 0) s.trendline.backward = bw;
         const lf = kid(kidsOf(aux, 0x1006)[0], 0x1007);
-        if (lf && !(u16(lf.data, 8) & 1)) s.trendline.color = env.color(u16(lf.data, 10)) ?? rgbCss(lf.data, 0);
+        if (lf && !(u16(lf.data, 8) & 1)) s.trendline.color = (lf.data.length >= 12 ? env.color(u16(lf.data, 10)) : undefined) ?? rgbCss(lf.data, 0);
       }
       const eb = kid(aux, 0x105b);
       if (eb) {
@@ -379,9 +420,11 @@ function applyFormats(s: ChartSeries, sr: CRec, kind: ChartKind, env: ChartEnv):
   for (const df of kidsOf(sr, 0x1006)) {
     const xi = u16(df.data, 0);
     const lf = kid(df, 0x1007), af = kid(df, 0x100a), mf = kid(df, 0x1009), pf = kid(df, 0x100b), sf = kid(df, 0x105d), al = kid(df, 0x100c);
-    const lineColor = lf && !(u16(lf.data, 8) & 1) && u16(lf.data, 4) !== 5 ? (env.color(u16(lf.data, 10)) ?? rgbCss(lf.data, 0)) : undefined;
-    const fill = af && !(u16(af.data, 10) & 1) && u16(af.data, 8) ? (env.color(u16(af.data, 12)) ?? rgbCss(af.data, 0)) : undefined;
-    const marker = mf && !(u16(mf.data, 10) & 1) ? (env.color(u16(mf.data, 12)) ?? rgbCss(mf.data, 0)) : undefined;
+    // BIFF5 records stop before the palette index: their RGB is the colour.
+    const icv = (d: Uint8Array, o: number): string | undefined => (d.length >= o + 2 ? env.color(u16(d, o)) : undefined);
+    const lineColor = lf && !(u16(lf.data, 8) & 1) && u16(lf.data, 4) !== 5 ? (icv(lf.data, 10) ?? rgbCss(lf.data, 0)) : undefined;
+    const fill = af && !(u16(af.data, 10) & 1) && u16(af.data, 8) ? (icv(af.data, 12) ?? rgbCss(af.data, 0)) : undefined;
+    const marker = mf && !(u16(mf.data, 10) & 1) ? (icv(mf.data, 12) ?? rgbCss(mf.data, 0)) : undefined;
     if (xi === 0xffff) {
       const c = lineLike ? lineColor ?? marker ?? fill : fill ?? lineColor;
       if (c) s.color = c;
