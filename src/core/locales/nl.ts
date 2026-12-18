@@ -122,6 +122,8 @@ const nl: Record<string, string> = {
   protectNote: "Beveiliging voorkomt onbedoelde wijzigingen. Het is geen veiligheidsmaatregel: het formaat slaat geen versleuteling op en elk spreadsheetprogramma kan de beveiliging opheffen.",
   protectPasswordNote: "Dit bestand heeft een beveiligingswachtwoord. Het blijft bij opslaan behouden, maar als u hier de beveiliging opheft, verdwijnt het zonder dat erom wordt gevraagd.",
   protectedCell: "Deze cel is vergrendeld. Hef de beveiliging van het werkblad op om de cel te bewerken.",
+  arrayPart: "Een deel van een matrixformule kan niet worden gewijzigd. Selecteer het hele bereik of bewerk de formule in de eerste cel.",
+  pivotPart: "Een deel van een draaitabel kan niet worden gewijzigd: de cellen worden opnieuw opgebouwd uit de brongegevens. Bewerk de bron of de draaitabel zelf.",
   protectedSheet: "Die actie is geblokkeerd zolang het werkblad beveiligd is.",
   protectedStructure: "De werkmapstructuur is beveiligd, dus werkbladen kunnen niet worden toegevoegd, verwijderd, hernoemd of verplaatst.",
   protectedUnprotectFirst: "Hef eerst de beveiliging van het werkblad op om te wijzigen welke cellen vergrendeld zijn.",

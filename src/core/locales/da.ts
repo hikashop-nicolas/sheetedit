@@ -122,6 +122,8 @@ const da: Record<string, string> = {
   protectNote: "Beskyttelse forhindrer utilsigtede ændringer. Det er ikke sikkerhed: formatet gemmer ingen kryptering, og ethvert regnearksprogram kan fjerne den.",
   protectPasswordNote: "Denne fil har en beskyttelsesadgangskode. Den bevares uændret, når du gemmer, men hvis du fjerner beskyttelsen her, forsvinder den uden at blive efterspurgt.",
   protectedCell: "Denne celle er låst. Ophæv arkbeskyttelsen for at redigere den.",
+  arrayPart: "Du kan ikke ændre en del af en matrixformel. Markér hele området, eller rediger formlen i den første celle.",
+  pivotPart: "Du kan ikke ændre en del af en pivottabel: cellerne genopbygges fra kildedataene. Rediger kilden eller selve pivottabellen.",
   protectedSheet: "Den handling er blokeret, mens arket er beskyttet.",
   protectedStructure: "Projektmappens struktur er beskyttet, så ark kan ikke tilføjes, slettes, omdøbes eller flyttes.",
   protectedUnprotectFirst: "Ophæv først arkbeskyttelsen for at ændre, hvilke celler der er låst.",

@@ -1,4 +1,4 @@
-import { getCell, type Sheet, type Workbook } from "./model";
+import { getCell, lettersToCol, type Sheet, type Workbook } from "./model";
 
 // ---------------------------------------------------------------------------
 // Sheet / workbook protection
@@ -111,3 +111,30 @@ export const hasPassword = (p: { password?: ProtectionPassword } | undefined): b
   const pw = p?.password;
   return !!(pw?.legacy || pw?.hash);
 };
+
+/**
+ * Whether a change to the rectangle would alter only part of a legacy (CSE) array formula's
+ * range, which Excel and LibreOffice both refuse. A formula typed into the anchor alone re-enters it.
+ */
+export function splitsArray(sheet: Sheet | undefined, range: { r1: number; c1: number; r2: number; c2: number }, formulaAtAnchor = false): boolean {
+  if (!sheet) return false;
+  for (const cell of sheet.cells.values()) {
+    if (cell.arrayRef == null || cell.formula == null) continue;
+    const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(cell.arrayRef);
+    if (!m) continue;
+    const a = { r1: Number(m[2]), c1: lettersToCol(m[1]!), r2: Number(m[4]), c2: lettersToCol(m[3]!) };
+    if (a.r1 === a.r2 && a.c1 === a.c2) continue;
+    if (a.r2 < range.r1 || a.r1 > range.r2 || a.c2 < range.c1 || a.c1 > range.c2) continue;
+    if (a.r1 >= range.r1 && a.r2 <= range.r2 && a.c1 >= range.c1 && a.c2 <= range.c2) continue;
+    if (formulaAtAnchor && range.r1 === range.r2 && range.c1 === range.c2 && range.r1 === cell.row && range.c1 === cell.col) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Whether a change to the rectangle would alter only part of a pivot table's output, which is rebuilt from its source. */
+export function splitsPivot(sheet: Sheet | undefined, range: { r1: number; c1: number; r2: number; c2: number }): boolean {
+  return !!sheet?.pivotTables?.some(({ targetRange: t }) =>
+    !!t && !(t.r2 < range.r1 || t.r1 > range.r2 || t.c2 < range.c1 || t.c1 > range.c2) &&
+    !(t.r1 >= range.r1 && t.r2 <= range.r2 && t.c1 >= range.c1 && t.c2 <= range.c2));
+}

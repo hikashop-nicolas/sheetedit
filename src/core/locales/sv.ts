@@ -122,6 +122,8 @@ const sv: Record<string, string> = {
   protectNote: "Skyddet förhindrar oavsiktliga ändringar. Det är ingen säkerhet: formatet lagrar ingen kryptering och alla kalkylprogram kan ta bort det.",
   protectPasswordNote: "Filen har ett skyddslösenord. Det behålls som det är när du sparar, men om du tar bort skyddet här försvinner det utan att lösenordet efterfrågas.",
   protectedCell: "Cellen är låst. Ta bort bladskyddet för att redigera den.",
+  arrayPart: "Du kan inte ändra en del av en matrisformel. Markera hela området eller redigera formeln i den första cellen.",
+  pivotPart: "Du kan inte ändra en del av en pivottabell: cellerna byggs om från källdata. Redigera källan eller själva pivottabellen.",
   protectedSheet: "Den åtgärden är blockerad medan bladet är skyddat.",
   protectedStructure: "Arbetsbokens struktur är skyddad, så blad kan inte läggas till, tas bort, byta namn eller flyttas.",
   protectedUnprotectFirst: "Ta först bort bladskyddet för att ändra vilka celler som är låsta.",

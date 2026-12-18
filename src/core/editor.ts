@@ -26,7 +26,7 @@ import { applyLineOp, syncXlsxMerges, type LineOp } from "./structure";
 import { columnFilterValues, filterHiddenRows, sortedPositions, sortRange } from "./range-ops";
 import { addSheet, renameSheet, deleteSheet, moveSheet, setSheetVisibility, sheetsEditable, visibleSheetCount } from "./sheet-ops";
 import { SHEETEDIT_CSS } from "./ui/styles.generated";
-import { SHEET_LOCK_DEFAULTS, canEditCell, canEditRange, hasPassword, isBlocked, isProtected, isStructureLocked, type SheetLock, type SheetProtection } from "./protection";
+import { SHEET_LOCK_DEFAULTS, canEditCell, canEditRange, hasPassword, splitsArray, splitsPivot, isBlocked, isProtected, isStructureLocked, type SheetLock, type SheetProtection } from "./protection";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, PAPER_SIZES, toggleBreak, type PrintSetup } from "./print";
 import { BUILTIN_THEMES, setWorkbookTheme } from "./theme";
 import { buildPrintJob, type PrintJob } from "./print-render";
@@ -550,9 +550,11 @@ export function createSheetEditor(
   };
   const sheetAt = () => wb.sheets[active];
   /** Cell edits: allowed unless the sheet is protected and the target cell is locked. */
-  const allowCellEdit = (r: number, c: number): boolean => allow(canEditCell(sheetAt(), r, c), "protectedCell");
+  const allowCellEdit = (r: number, c: number, formula = false): boolean =>
+    allow(canEditCell(sheetAt(), r, c), "protectedCell") && allow(!splitsArray(sheetAt(), { r1: r, c1: c, r2: r, c2: c }, formula), "arrayPart") &&
+    allow(!splitsPivot(sheetAt(), { r1: r, c1: c, r2: r, c2: c }), "pivotPart");
   const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }): boolean =>
-    allow(canEditRange(sheetAt(), g), "protectedCell");
+    allow(canEditRange(sheetAt(), g), "protectedCell") && allow(!splitsArray(sheetAt(), g), "arrayPart") && allow(!splitsPivot(sheetAt(), g), "pivotPart");
   /** Non-cell actions gated by one of the sheet's per-action flags. */
   const allowAction = (flag: SheetLock, message = "protectedSheet"): boolean => allow(!isBlocked(sheetAt(), flag), message);
 
@@ -953,6 +955,8 @@ export function createSheetEditor(
       showNotice(t("protectedCell"));
       return;
     }
+    const box = positions.reduce((g, p2) => ({ r1: Math.min(g.r1, p2.r), c1: Math.min(g.c1, p2.c), r2: Math.max(g.r2, p2.r), c2: Math.max(g.c2, p2.c) }), { r1: Infinity, c1: Infinity, r2: 0, c2: 0 });
+    if (positions.length && (!allow(!splitsArray(sheet, box), "arrayPart") || !allow(!splitsPivot(sheet, box), "pivotPart"))) return;
     recordCells(positions.map((p2) => ({ r: p2.r, c: p2.c })), () => {
       for (const p2 of positions) setCellInput(sheet, p2.r, p2.c, p2.raw);
     });
@@ -3306,7 +3310,7 @@ export function createSheetEditor(
   // Commit a raw value into a cell and refresh (shared by the grid and the formula bar).
   const commitValue = (r: number, c: number, raw: string) => {
     const sheet = wb.sheets[active]!;
-    if (!allowCellEdit(r, c)) return;
+    if (!allowCellEdit(r, c, raw.startsWith("="))) return;
     recordCells([{ r, c }], () => setCellInput(sheet, r, c, raw));
     recalc(wb);
     mark();

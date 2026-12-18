@@ -122,6 +122,8 @@ const cs: Record<string, string> = {
   protectNote: "Zámek brání nechtěným úpravám. Nejde o zabezpečení: formát neukládá žádné šifrování a kterýkoli tabulkový nástroj jej dokáže zrušit.",
   protectPasswordNote: "Tento soubor obsahuje heslo zámku. Při uložení zůstane zachováno, ale odebráním zámku zde se heslo zahodí, aniž by se na něj aplikace ptala.",
   protectedCell: "Tato buňka je zamčená. Pro úpravu odemkněte list.",
+  arrayPart: "Část maticového vzorce nelze změnit. Vyberte celou jeho oblast nebo upravte vzorec v první buňce.",
+  pivotPart: "Část kontingenční tabulky nelze změnit: její buňky se znovu vytvářejí ze zdrojových dat. Upravte zdroj nebo samotnou kontingenční tabulku.",
   protectedSheet: "Tato akce je na zamčeném listu blokována.",
   protectedStructure: "Struktura sešitu je zamčená, listy proto nelze přidávat, odstraňovat, přejmenovávat ani přesouvat.",
   protectedUnprotectFirst: "Chcete-li změnit, které buňky jsou zamčené, nejprve odemkněte list.",
