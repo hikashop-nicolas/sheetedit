@@ -38,6 +38,15 @@ describe("the floating style bar", () => {
     fb.teardown();
   });
 
+  it("goes away when the keyboard takes over", () => {
+    const { bar, fb } = mount();
+    move(150, 120);
+    expect(bar.hidden).toBe(false);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(bar.hidden).toBe(true);
+    fb.teardown();
+  });
+
   it("hands a click between its buttons to the cell beneath", () => {
     const { wrap, bar, fb } = mount();
     move(150, 120);

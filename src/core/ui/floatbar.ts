@@ -162,6 +162,11 @@ export function setupFloatBar(deps: {
     }
   };
   document.addEventListener("mousemove", onMove);
+  // Typing or moving with the keys leaves the bar where the selection was: put it away.
+  const onKey = (e: KeyboardEvent) => {
+    if (!bar.contains(e.target as Node)) hide();
+  };
+  document.addEventListener("keydown", onKey, true);
   // A click on the bar between its buttons was meant for the cell beneath: hand it over.
   bar.addEventListener("mousedown", (e) => {
     if ((e.target as Element).closest("button, input")) return;
@@ -186,6 +191,7 @@ export function setupFloatBar(deps: {
     },
     teardown() {
       document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("keydown", onKey, true);
       window.clearTimeout(hideTimer);
       bar.remove();
     },
