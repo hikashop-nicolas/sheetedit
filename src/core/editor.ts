@@ -6139,9 +6139,37 @@ export function createSheetEditor(
     p.scrollEl.addEventListener("pointerdown", () => { lastPane = p; }, true);
   }
 
+  /** The grid cell being typed into, with its text and caret (a rebuild would lose them). */
+  const pendingCell = (): { sheet: Sheet; r: number; c: number; val: string; ss: number | null; se: number | null } | null => {
+    const ae = document.activeElement;
+    if (!(ae instanceof HTMLInputElement) || !panes.some((p) => p.scrollEl.contains(ae))) return null;
+    const rc = ae.closest("td")?.getAttribute("data-rc");
+    if (!rc) return null;
+    const [r, c] = rc.split(":").map(Number);
+    if (!isEditing(r!, c!)) return null; // only selected: an undo or a sort may have changed it
+    return { sheet: wb.sheets[active]!, r: r!, c: c!, val: ae.value, ss: ae.selectionStart, se: ae.selectionEnd };
+  };
+  const restorePending = (pin: NonNullable<ReturnType<typeof pendingCell>>): void => {
+    const inp = inputAt(key(pin.r, pin.c));
+    if (!inp) {
+      // Out of the new window: commit what was typed rather than drop it.
+      if (isEditing(pin.r, pin.c) && pin.val !== rawOf(pin.r, pin.c)) setTimeout(() => { if (wb.sheets[active] === pin.sheet) commitValue(pin.r, pin.c, fromTyped(pin.val)); });
+      endEditing();
+      return;
+    }
+    if (document.activeElement === inp) return;
+    skipFocusValue = true;
+    inp.focus({ preventScroll: true });
+    skipFocusValue = false;
+    inp.value = pin.val;
+    fxbar.setValue(pin.val);
+    try { inp.setSelectionRange(pin.ss, pin.se); } catch { /* selection restore is best-effort */ }
+  };
   const renderGrid = () => {
     const sheet = wb.sheets[active];
     if (!sheet) return;
+    // Clearing the grid drops the focused input: keep the cell being typed into, text and caret.
+    const pin = pendingCell();
     for (const p of panes) { p.inputs = new Map(); p.tds = new Map(); }
     // A sheet laid out as a document turns its gridlines off; only the borders it draws itself stay.
     wrap.classList.toggle("sheetedit-nogrid", !!sheet.hideGridLines);
@@ -6227,6 +6255,7 @@ export function createSheetEditor(
       p.scrollEl.scrollLeft = x;
     }
     cur = mainPane;
+    if (pin && pin.sheet === sheet) restorePending(pin);
     if (panes.length > 1) fitSplitSizes(); // the lines exist now, so the boundaries can be measured
     chartLayer.refresh();
     imageLayer.refresh();
