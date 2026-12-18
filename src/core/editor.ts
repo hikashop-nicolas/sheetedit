@@ -1067,16 +1067,27 @@ export function createSheetEditor(
         setSel(fixed.r, fixed.c, cell.r, cell.c);
       };
       const auto = edgeScroller(to);
+      // The grip's finger-sized target reaches into the neighbouring cells: a tap there (no drag)
+      // is meant for the cell under the finger, not for the grip.
+      const x0 = e.clientX, y0 = e.clientY;
+      let moved = false;
       const onMove = (ev: PointerEvent): void => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+        moved = true;
         auto.at(ev.clientX, ev.clientY);
         to(ev.clientX, ev.clientY);
       };
-      const onUp = (): void => {
+      const onUp = (ev: PointerEvent): void => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
         auto.stop();
         gripDrag = false;
+        const tapped = !moved && ev.type === "pointerup" ? cellAtPoint(ev.clientX, ev.clientY) : null;
+        if (tapped && sel && (tapped.r < sel.r1 || tapped.r > sel.r2 || tapped.c < sel.c1 || tapped.c > sel.c2)) {
+          focusCell(tapped.r, tapped.c);
+          return;
+        }
         justDragged = true;
         setTimeout(() => (justDragged = false), 350);
         showTouchBar();
@@ -1247,7 +1258,9 @@ export function createSheetEditor(
   const cellAtPoint = (x: number, y: number): { r: number; c: number } | null => {
     // Look through what floats over the cells (the format bar, grips, pictures) to the cell itself.
     const stack = document.elementsFromPoint?.(x, y) ?? [document.elementFromPoint(x, y)];
-    const td = stack.map((el) => el?.closest?.("td[data-rc]") as HTMLElement | null).find((c) => c && wrap.contains(c)) ?? null;
+    // A grip sits inside its corner cell's td, so it would answer for that cell: look past it.
+    const td = stack.filter((el) => !el?.closest?.(".sheetedit-grip"))
+      .map((el) => el?.closest?.("td[data-rc]") as HTMLElement | null).find((c) => c && wrap.contains(c)) ?? null;
     const rc = td?.dataset.rc;
     if (!rc) return null;
     const [r, c] = rc.split(":").map(Number);
