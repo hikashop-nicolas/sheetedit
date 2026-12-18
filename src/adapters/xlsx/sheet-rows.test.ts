@@ -92,6 +92,14 @@ describe("worksheet rows read without a DOM", () => {
     expect(getCell(s, 1, 2)?.richRuns?.map((r) => [r.text, !!r.bold])).toEqual([["Bold", true], [" plain", false]]);
   });
 
+  it("keeps the indentation between rows when one is edited", () => {
+    const rows = [1, 2, 3].map((r) => `\n    <row r="${r}">\n      <c r="A${r}"><v>${r}</v></c>\n    </row>`).join("") + "\n  ";
+    const wb = readWorkbook(book(rows));
+    setCellInput(wb.sheets[0]!, 2, 1, "7");
+    const xml = sheetXml(writeWorkbook(wb));
+    expect(xml).toContain(`<sheetData>${rows.replace("<v>2</v>", "<v>7</v>")}</sheetData>`);
+  });
+
   it("keeps a byte order mark that starts a value", () => {
     const s = readWorkbook(book(`<row r="1"><c r="A1" t="str"><v>\ufeffabc</v></c><c r="B1" t="s"><v>0</v></c></row>`, `<si><t>\ufeffdef</t></si>`)).sheets[0]!;
     expect([getCell(s, 1, 1)?.value, getCell(s, 1, 2)?.value]).toEqual(["\ufeffabc", "\ufeffdef"]);

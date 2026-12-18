@@ -117,7 +117,7 @@ function text(b: Uint8Array, s: number, e: number): string {
 export function sheetDataSpan(b: Uint8Array, prefix = ""): { open: number; inner: number; close: number } | null {
   const openSeq = prefix ? bytesOf(`<${prefix}:sheetData`) : SD_OPEN;
   const open = indexOfSeq(b, openSeq, 0, b.length);
-  if (open < 0) return null;
+  if (open < 0 || indexOfSeq(b, bytesOf("<!DOCTYPE"), 0, open) >= 0) return null;
   const gt = b.indexOf(GT, open);
   if (gt < 0 || b[gt - 1] === SLASH) return null; // <sheetData/>: nothing to scan
   const after = b[open + openSeq.length]!;
@@ -427,7 +427,17 @@ export function materializeRows(sheet: Sheet, rows: Iterable<number> | "all"): v
     const rowEl = doc.importNode(src, true) as Element;
     if (!rowEl.hasAttribute("r")) rowEl.setAttribute("r", String(r)); // the writer finds rows by r
     while (e < existing.length && rowNumOf(existing[e]!) < r) e++;
+    // The indentation around the row in the part comes along, as a full parse keeps it.
+    const ws = (from: number, step: number): string => {
+      let k = from;
+      while (k >= 0 && k < p.bytes.length && isWs(p.bytes[k]!)) k += step;
+      return step < 0 ? utf8.decode(p.bytes.subarray(k + 1, from + 1)) : utf8.decode(p.bytes.subarray(from, k));
+    };
+    const before = ws(p.start[i]! - 1, -1);
+    if (before) sd.insertBefore(doc.createTextNode(before), existing[e] ?? null);
     sd.insertBefore(rowEl, existing[e] ?? null);
+    const after = i === p.r.length - 1 ? ws(p.end[i]!, 1) : "";
+    if (after) sd.insertBefore(doc.createTextNode(after), existing[e] ?? null);
     let colCursor = 0;
     for (let c = rowEl.firstElementChild; c; c = c.nextElementSibling) {
       if (c.localName !== "c") continue;
@@ -474,9 +484,16 @@ export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => strin
     const from = i;
     while (i < n && !p.done[i] && p.r[i]! < bound) i++;
     const m = doc.createComment(`sheetedit-rows-${runs.length}`);
-    runs.push([p.start[from]!, p.end[i - 1]!]);
+    // The run keeps the indentation before it, and after it when it ends the sheet data.
+    let s0 = p.start[from]!, t0 = p.end[i - 1]!;
+    while (s0 > 0 && isWs(p.bytes[s0 - 1]!)) s0--;
+    if (i === n) while (t0 < p.bytes.length && isWs(p.bytes[t0]!)) t0++;
+    runs.push([s0, t0]);
     markers.push(m);
-    sd.insertBefore(m, existing[e] ?? null);
+    // Before the indentation that leads the next parsed row, so each keeps its own.
+    let at: Node | null = existing[e] ?? null;
+    while (at?.previousSibling?.nodeType === 3 && !/\S/.test(at.previousSibling.nodeValue ?? "")) at = at.previousSibling;
+    sd.insertBefore(m, at);
   }
   let xml: string;
   try { xml = serialize(doc); } finally { for (const m of markers) m.parentNode?.removeChild(m); }
@@ -508,6 +525,7 @@ const T_END = bytesOf("</t></si>");
 export function scanSharedStrings(b: Uint8Array): (string | { xml: string })[] | null {
   const root = indexOfSeq(b, bytesOf("<sst"), 0, b.length);
   if (root < 0 || (b[root + 4] !== GT && !isWs(b[root + 4]!))) return null;
+  if (indexOfSeq(b, bytesOf("<!DOCTYPE"), 0, root) >= 0) return null; // declared entities: the DOM reader's call
   const out: (string | { xml: string })[] = [];
   let i = root;
   for (;;) {
