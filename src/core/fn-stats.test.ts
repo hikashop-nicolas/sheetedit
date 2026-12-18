@@ -176,3 +176,11 @@ describe("exponential smoothing forecasts", () => {
     expect(ev("FORECAST.ETS(13,B1:B12,A1:A11)", d)).toBe("#N/A");
   });
 });
+
+describe("FREQUENCY", () => {
+  it("compares bins as numbers and keeps their order", () => {
+    // Bins 10, 100, 20: a text sort would put 100 before 20.
+    const data = cols([5, 15, 25, 150, 10, 99], [10, 100, 20]);
+    expect(grid("FREQUENCY(A1:A6,B1:B3)", data).map((r) => r[0])).toEqual(["2", "2", "1", "1"]);
+  });
+});
