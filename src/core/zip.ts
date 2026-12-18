@@ -5,7 +5,9 @@
 import { unzip, zip, type AsyncZippable, type Unzipped } from "fflate";
 
 export function zipAsync(files: AsyncZippable): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => zip(files, (err, data) => (err ? reject(err) : resolve(data))));
+  // Level 5 shortens the match search on large XML parts while keeping file
+  // sizes close to the default. Per-entry options (e.g. ODS mimetype) win.
+  return new Promise((resolve, reject) => zip(files, { level: 5 }, (err, data) => (err ? reject(err) : resolve(data))));
 }
 
 export function unzipAsync(bytes: Uint8Array): Promise<Unzipped> {

@@ -1,4 +1,4 @@
-import type { Sheet } from "../../core/model";
+import type { Cell, Sheet } from "../../core/model";
 import { key, parseA1Ref, colToLetters } from "../../core/model";
 import { strToU8 } from "fflate";
 
@@ -160,7 +160,7 @@ export function scanSheetData(
   from: number,
   to: number,
   onRow: (row: RawRow, start: number, end: number) => void,
-  onCell: (cell: RawCell) => void,
+  onCell: (cell: RawCell, cacheStart: number, cacheEnd: number) => void,
   prefix = "",
 ): void {
   // The root's own prefix, which the DOM reader strips; other prefixes are not followed.
@@ -312,6 +312,9 @@ export function scanSheetData(
         cell.hasF = cell.hasV = cell.hasIs = false;
         cell.fText = cell.vText = cell.isXml = "";
         cell.fT = cell.fRef = cell.fSi = null;
+        // The only safe byte replacement is a formula followed by zero or one
+        // value elements. Anything more complicated uses the normal DOM writer.
+        let cacheStart = -1, cacheEnd = -1, children = 0;
         if (!cSelf) {
           for (;;) {
             const lt3 = b.indexOf(LT, i);
@@ -322,13 +325,16 @@ export function scanSheetData(
             if (c2 === SLASH) { i = lt3; readClose(N_C); break; }
             const ename = readName();
             const eSelf = readAttrs();
+            children++;
             // The first of each kind wins, as firstByLocal finds it.
             if (ename === N_F) {
               const fT = at.t, fRef = at.ref, fSi = at.si;
               const ft = readText(N_F, eSelf);
+              if (children === 1) cacheStart = cacheEnd = i;
               if (!cell.hasF) { cell.hasF = true; cell.fText = ft; cell.fT = fT; cell.fRef = fRef; cell.fSi = fSi; }
             } else if (ename === N_V) {
               const vt = readText(N_V, eSelf);
+              if (children === 2 && cacheStart >= 0) { cacheStart = lt3; cacheEnd = i; }
               if (!cell.hasV) { cell.hasV = true; cell.vText = vt; }
             } else if (ename === N_IS) {
               const s = lt3;
@@ -337,7 +343,7 @@ export function scanSheetData(
             } else if (!eSelf) skipElement();
           }
         }
-        if (!skip && r) onCell(cell);
+        if (!skip && r) onCell(cell, cell.hasF && children === (cell.hasV ? 2 : 1) ? cacheStart : -1, cacheEnd);
       }
     }
     onRow(row, rowStart, i);
@@ -457,11 +463,50 @@ export function materializeRows(sheet: Sheet, rows: Iterable<number> | "all"): v
 /** Drop the deferred state, for a sheet whose DOM was replaced wholesale. */
 export const forgetDeferredRows = (sheet: Sheet): void => { pending.delete(sheet); };
 
+interface CachePatch { start: number; end: number; value: string }
+
 /**
- * The worksheet part as bytes: the DOM serialized, with every still-unparsed row copied verbatim
- * from the original part at its place in row order.
+ * Recalculation can fill thousands of previously empty caches after one edit.
+ * Re-scan just those deferred rows, without retaining offsets on every cell at
+ * open. A row is either patched in full or materialized in full, never both.
  */
-export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => string): Uint8Array {
+export function planFormulaCaches(sheet: Sheet, candidates: Map<number, Cell[]>, rows: Set<number>): CachePatch[] {
+  const p = pending.get(sheet);
+  const patches: CachePatch[] = [];
+  if (!candidates.size) return patches;
+  if (p?.implicit.length) materializeRows(sheet, p.implicit);
+  for (const [r, cells] of candidates) {
+    if (rows.has(r)) continue;
+    const i = p ? findRow(p, r) : -1;
+    if (!p || p.prefix || i < 0 || p.done[i]) {
+      rows.add(r);
+      continue;
+    }
+    const before = patches.length;
+    const wanted = new Map(cells.map(cell => [cell.col, cell.value]));
+    let valid = true;
+    let previousCol = 0;
+    scanSheetData(p.bytes, p.start[i]!, p.end[i]!, () => {}, (raw, start, end) => {
+      if (raw.col <= previousCol) valid = false;
+      previousCol = raw.col;
+      const value = wanted.get(raw.col);
+      if (value === undefined) return;
+      if (start < 0 || (raw.t !== null && raw.t !== "n")) valid = false;
+      wanted.delete(raw.col);
+      patches.push({ start, end, value });
+    });
+    if (!valid || wanted.size || patches.length - before !== cells.length) {
+      patches.length = before;
+      rows.add(r);
+    }
+  }
+  return patches.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Serialize the DOM and splice in deferred rows, changing only planned numeric caches.
+ */
+export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => string, patches: CachePatch[] = []): Uint8Array {
   const doc = sheet.doc!;
   // Rows without r are written with it, as a full parse would, so nothing depends on position.
   const implicit = pending.get(sheet)?.implicit;
@@ -499,13 +544,21 @@ export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => strin
   try { xml = serialize(doc); } finally { for (const m of markers) m.parentNode?.removeChild(m); }
   const pieces: Uint8Array[] = [];
   const re = /<!--sheetedit-rows-(\d+)-->/g;
-  let last = 0;
+  let last = 0, patch = 0;
   for (let m = re.exec(xml); m; m = re.exec(xml)) {
     pieces.push(strToU8(xml.slice(last, m.index)));
     const [s, t] = runs[Number(m[1])]!;
-    pieces.push(unprefixed(p.bytes.subarray(s, t), p.prefix));
+    let cursor = s;
+    while (patch < patches.length && patches[patch]!.start < t) {
+      const { start, end, value } = patches[patch++]!;
+      if (start < cursor || end > t) throw new Error("invalid worksheet cache offset");
+      pieces.push(p.bytes.subarray(cursor, start), strToU8(`<v>${value}</v>`));
+      cursor = end;
+    }
+    pieces.push(unprefixed(p.bytes.subarray(cursor, t), p.prefix));
     last = m.index + m[0].length;
   }
+  if (patch !== patches.length) throw new Error("missing worksheet cache row");
   pieces.push(strToU8(xml.slice(last)));
   const out = new Uint8Array(pieces.reduce((k, x) => k + x.length, 0));
   let off = 0;

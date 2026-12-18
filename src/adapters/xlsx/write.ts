@@ -10,7 +10,7 @@ export function encodeXstring(text: string): string {
     .replace(/[\x00-\x08\x0B\x0C\x0D\x0E-\x1F\uFFFE\uFFFF]/g, (ch) => `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
 }
 import { SS_MAIN, ensureXlsxCellEl } from "./shared";
-import { materializeRows, serializeSheet } from "./sheet-rows";
+import { materializeRows, planFormulaCaches, serializeSheet } from "./sheet-rows";
 import { writeXlsxCharts } from "./chart-write";
 import { writeXlsxImages } from "./image-write";
 import { writeXlsxShapes } from "./shape-write";
@@ -797,21 +797,32 @@ export function writeXlsx(wb: Workbook): void {
     // @si dangling, so rewrite the whole group as plain formulas (de-share).
     const dirtySi = new Set<string>();
     for (const cell of sheet.cells.values()) if (cell.sharedSi != null && cell.fDirty) dirtySi.add(cell.sharedSi);
-    let touched = false;
-    // Parse the rows these cells sit in, in one go, before writing them.
     const rows = new Set<number>();
-    for (const cell of sheet.cells.values())
-      if (!cell.el && (cell.edited || cell.recomputed || (cell.sharedSi != null && dirtySi.has(cell.sharedSi)))) rows.add(cell.row);
+    const caches = new Map<number, Cell[]>();
+    for (const cell of sheet.cells.values()) {
+      if (cell.el) continue;
+      if (cell.edited || (cell.sharedSi != null && dirtySi.has(cell.sharedSi))) rows.add(cell.row);
+      else if (cell.recomputed) {
+        if (cell.formula && !cell.fDirty && cell.kind === "n" && cell.value !== "" && Number.isFinite(Number(cell.value))) {
+          const list = caches.get(cell.row);
+          if (list) list.push(cell);
+          else caches.set(cell.row, [cell]);
+        } else rows.add(cell.row);
+      }
+    }
+    const patches = planFormulaCaches(sheet, caches, rows);
     if (rows.size) materializeRows(sheet, rows);
+    let touched = patches.length > 0;
     for (const cell of sheet.cells.values()) {
       const deshare = cell.sharedSi != null && dirtySi.has(cell.sharedSi);
       if (cell.edited || cell.recomputed || deshare) {
+        if (!cell.el && caches.has(cell.row) && !rows.has(cell.row)) continue;
         writeXlsxCell(sheet, cell, deshare);
         if (deshare) cell.sharedSi = undefined;
         touched = true;
       }
     }
-    if ((touched || sheet.layoutDirty) && sheet.path) wb.files[sheet.path] = serializeSheet(sheet, serializeXmlText);
+    if ((touched || sheet.layoutDirty) && sheet.path) wb.files[sheet.path] = serializeSheet(sheet, serializeXmlText, patches);
   }
   if (wb.stylesDirty && wb.stylesDoc) wb.files["xl/styles.xml"] = serializeXml(wb.stylesDoc);
 }

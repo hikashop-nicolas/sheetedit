@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { readWorkbook, setCellInput, writeWorkbook } from "../../core/workbook";
+import { readWorkbook, setCellInput, writeWorkbook, writeWorkbookAsync } from "../../core/workbook";
 import { getCell } from "../../core/model";
 import { applyLineOp } from "../../core/structure";
 
@@ -138,5 +138,45 @@ describe("worksheet parts with a prefixed root", () => {
     // What an earlier save produced: an unprefixed sheetData holding x:row rows.
     const ws = `<x:worksheet xmlns="${SS}" xmlns:x="${SS}" xmlns:x14ac="${X14AC}"><sheetData>${XROWS}<x:row r="3"><x:c r="A3" t="inlineStr"><x:is><x:t>is</x:t></x:is></x:c></x:row><row r="4"><c r="A4" t="inlineStr"><is><t>new</t></is></c></row></sheetData></x:worksheet>`;
     expect(cellsOf(prefixedBook(ws, `<si><t>head</t></si>`))).toEqual(["1:1=head", "1:2=1", "2:1=in", "2:2==B1+1", "3:1=is", "4:1=new"]);
+  });
+});
+
+describe("deferred formula results", () => {
+  it("writes missing, empty and stale caches across edited rows and repeated saves", async () => {
+    const row = (n: number, cache: string) =>
+      `<row r="${n}"><c r="A${n}"><f ca="1">B2*2</f>${cache}</c><c r="B${n}"><f>B2+1</f><v/></c></row>`;
+    const wb = readWorkbook(book(row(1, "") + '<row r="2"><c r="B2"><v>1</v></c></row>' + row(3, "<v>0</v>")));
+    const s = wb.sheets[0]!;
+    for (const n of [10, 4]) {
+      setCellInput(s, 2, 2, String(n));
+      const out = await writeWorkbookAsync(wb);
+      expect(s.sheetData!.children).toHaveLength(1);
+      const xml = sheetXml(out);
+      expect(xml.match(/<f ca="1">B2\*2<\/f>/g)).toHaveLength(2);
+      const again = readWorkbook(out).sheets[0]!;
+      for (const r of [1, 3]) {
+        expect(getCell(again, r, 1)?.value).toBe(String(n * 2));
+        expect(getCell(again, r, 2)?.value).toBe(String(n + 1));
+      }
+    }
+    setCellInput(s, 1, 2, "edited");
+    const again = readWorkbook(writeWorkbook(wb)).sheets[0]!;
+    expect(getCell(again, 1, 1)?.value).toBe("8");
+    expect(getCell(again, 1, 2)?.value).toBe("edited");
+  });
+
+  it("uses the DOM writer for mixed results, implicit cells and unusual children", () => {
+    const wb = readWorkbook(book(
+      '<row r="1"><c r="A1"><f>1+2</f></c><c r="B1"><f>"text"</f></c></row>' +
+      '<row r="2"><c><f>2+3</f></c></row>' +
+      '<row r="3"><c r="A3"><f>3+4</f><extLst/></c></row>' +
+      '<row r="4"><c r="A4" t="str"><f>4+5</f><v>stale</v></c></row>'
+    ));
+    const out = writeWorkbook(wb);
+    expect(wb.sheets[0]!.sheetData!.children).toHaveLength(4);
+    const s = readWorkbook(out).sheets[0]!;
+    expect([1, 2, 3, 4].map(r => getCell(s, r, 1)?.value)).toEqual(["3", "5", "7", "9"]);
+    expect(getCell(s, 1, 2)?.value).toBe("text");
+    expect(sheetXml(out)).toContain("extLst");
   });
 });
