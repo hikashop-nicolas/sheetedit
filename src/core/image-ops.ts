@@ -119,7 +119,7 @@ function ensureDrawing(wb: Workbook, sheet: Sheet): string | null {
     wb.files["[Content_Types].xml"] = serializeXml(ctDoc);
   }
 
-  const sheetRels = sheet.path.replace(/worksheets\/([^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const sheetRels = sheet.path.replace(/([^/]+)$/, "_rels/$1.rels");
   const rId = addRel(wb, sheetRels, `${R_NS}/drawing`, `../drawings/${path.replace(/^.*\//, "")}`);
   if (!rId) return null;
 

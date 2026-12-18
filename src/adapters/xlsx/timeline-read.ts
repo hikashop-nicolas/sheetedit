@@ -19,7 +19,7 @@ const attr = (el: Element, name: string): string | null => {
 /** The anchors of timeline graphicFrames on a sheet, by timeline name. */
 function timelineAnchors(files: Record<string, Uint8Array>, sheetPath: string): Map<string, NonNullable<SheetTimeline["anchor"]>> {
   const out = new Map<string, NonNullable<SheetTimeline["anchor"]>>();
-  const relsPath = sheetPath.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = sheetPath.replace(/([^/]+)$/, "_rels/$1.rels");
   const drawings = relMap(files, relsPath).byType.filter((r) => /drawing/i.test(r.type) && /drawings\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
   for (const dp of drawings) {
     const doc = files[dp] ? parseXmlOpt(files[dp]) : undefined;
@@ -65,7 +65,7 @@ export function readTimelines(wb: Workbook, files: Record<string, Uint8Array>): 
 
   for (const sheet of wb.sheets) {
     if (!sheet.path) continue;
-    const relsPath = sheet.path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+    const relsPath = sheet.path.replace(/([^/]+)$/, "_rels/$1.rels");
     const parts = relMap(files, relsPath).byType.filter((r) => /timeline(?!Cache)/i.test(r.type) || /timelines\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
     const anchors = timelineAnchors(files, sheet.path);
     const out: SheetTimeline[] = [];

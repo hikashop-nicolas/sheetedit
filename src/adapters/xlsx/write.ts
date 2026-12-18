@@ -593,7 +593,7 @@ export function setXlsxHyperlink(wb: Workbook, sheet: Sheet, r: number, c: numbe
 
 /** Add an external (TargetMode="External") relationship to the sheet's rels part, returning its id. */
 function addExternalRel(wb: Workbook, sheet: Sheet, target: string): string {
-  const relsPath = (sheet.path ?? "").replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = (sheet.path ?? "").replace(/([^/]+)$/, "_rels/$1.rels");
   let doc = wb.files[relsPath] ? parseXmlOpt(wb.files[relsPath]) : undefined;
   if (!doc) doc = parseXmlOpt(new TextEncoder().encode(`<Relationships xmlns="${REL_NS}"></Relationships>`))!;
   const ids = new Set(Array.from(doc.getElementsByTagName("Relationship")).map((r) => r.getAttribute("Id")));
@@ -652,7 +652,7 @@ function addContentType(wb: Workbook, opts: { override?: [string, string]; defau
 export function setXlsxComment(wb: Workbook, sheet: Sheet, r: number, c: number, text: string | null, author = "Author"): void {
   const cell = ensureCell(sheet, r, c);
   const ref = `${colToLetters(c)}${r}`;
-  const sheetRels = (sheet.path ?? "").replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const sheetRels = (sheet.path ?? "").replace(/([^/]+)$/, "_rels/$1.rels");
   // Find (or create) this sheet's comments part.
   let commentsPath: string | undefined;
   const relsDoc = wb.files[sheetRels] ? parseXmlOpt(wb.files[sheetRels]) : undefined;

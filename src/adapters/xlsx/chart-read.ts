@@ -379,7 +379,7 @@ function readPalette(files: Record<string, Uint8Array>, chartPath: string, theme
 
 /** Populate sheet.charts from the worksheet's drawing + chart parts. */
 export function readCharts(sheet: Sheet, files: Record<string, Uint8Array>, path: string, theme: Record<string, string> = {}): void {
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const { byType } = relMap(files, relsPath);
   const drawings = byType.filter((r) => /drawing/i.test(r.type) && /drawings\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
   const out: ChartModel[] = [];
