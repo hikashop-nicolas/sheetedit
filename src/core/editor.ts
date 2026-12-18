@@ -26,6 +26,7 @@ import { applyLineOp, syncXlsxMerges, type LineOp } from "./structure";
 import { columnFilterValues, filterHiddenRows, sortedPositions, sortRange } from "./range-ops";
 import { addSheet, renameSheet, deleteSheet, moveSheet, setSheetVisibility, sheetsEditable, visibleSheetCount } from "./sheet-ops";
 import { SHEETEDIT_CSS } from "./ui/styles.generated";
+import { isArrayMember, splitsArray } from "./array-member";
 import { SHEET_LOCK_DEFAULTS, canEditCell, canEditRange, hasPassword, isBlocked, isProtected, isStructureLocked, type SheetLock, type SheetProtection } from "./protection";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, PAPER_SIZES, toggleBreak, type PrintSetup } from "./print";
 import { BUILTIN_THEMES, setWorkbookTheme } from "./theme";
@@ -550,9 +551,10 @@ export function createSheetEditor(
   };
   const sheetAt = () => wb.sheets[active];
   /** Cell edits: allowed unless the sheet is protected and the target cell is locked. */
-  const allowCellEdit = (r: number, c: number): boolean => allow(canEditCell(sheetAt(), r, c), "protectedCell");
+  const allowCellEdit = (r: number, c: number): boolean =>
+    allow(canEditCell(sheetAt(), r, c), "protectedCell") && allow(!isArrayMember(sheetAt()!, r, c), "arrayPartEdit");
   const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }): boolean =>
-    allow(canEditRange(sheetAt(), g), "protectedCell");
+    allow(canEditRange(sheetAt(), g), "protectedCell") && allow(!splitsArray(sheetAt()!, g), "arrayPartEdit");
   /** Non-cell actions gated by one of the sheet's per-action flags. */
   const allowAction = (flag: SheetLock, message = "protectedSheet"): boolean => allow(!isBlocked(sheetAt(), flag), message);
 

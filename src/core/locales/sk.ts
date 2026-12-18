@@ -122,6 +122,7 @@ const sk: Record<string, string> = {
   protectNote: "Ochrana zabraňuje náhodným úpravám. Nie je to zabezpečenie: formát neukladá žiadne šifrovanie a ktorýkoľvek tabuľkový nástroj ju dokáže zrušiť.",
   protectPasswordNote: "Tento súbor má heslo ochrany. Pri uložení sa zachová bez zmeny, ale zrušením ochrany tu sa odstráni bez vyžiadania hesla.",
   protectedCell: "Táto bunka je zamknutá. Ak ju chcete upraviť, odomknite hárok.",
+  arrayPartEdit: "Časť maticového vzorca nemožno zmeniť. Ak ho chcete vymazať, vyberte celý jeho rozsah, alebo upravte jeho prvú bunku.",
   protectedSheet: "Táto akcia je blokovaná, kým je hárok zamknutý.",
   protectedStructure: "Štruktúra zošita je zamknutá, takže hárky nemožno pridávať, odstraňovať, premenovávať ani presúvať.",
   protectedUnprotectFirst: "Ak chcete zmeniť, ktoré bunky sú zamknuté, najprv odomknite hárok.",
