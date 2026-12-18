@@ -112,7 +112,7 @@ export function setupFloatBar(deps: {
       if (!hovered) hide();
     }, 350);
   };
-  const showAt = (rect: DOMRect) => {
+  const showAt = (rect: DOMRect, x: number, y: number) => {
     if (suppressed) return;
     const showSpark = !!deps.spark?.has();
     for (const el of sparkGroup) el.hidden = !showSpark;
@@ -123,9 +123,20 @@ export function setupFloatBar(deps: {
     let left = rect.left + rect.width / 2 - bw / 2;
     left = Math.max(grid.left + 4, Math.min(left, grid.right - bw - 4));
     // Never leave the grid area (the toolbar and formula bar live above it).
+    const fit = (t: number) => Math.min(t, grid.bottom - bh - 4);
     let top = rect.top - bh - 8;
     if (top < grid.top + 4) top = rect.bottom + 8;
-    top = Math.min(top, grid.bottom - bh - 4);
+    top = fit(top);
+    // The pointer is not on the bar (onMove skips then): moving the bar under it would take the
+    // click meant for the cell there, so it goes below the selection, or stays away.
+    const under = (t: number) => x >= left - 4 && x <= left + bw + 4 && y >= t - 4 && y <= t + bh + 4;
+    if (under(top)) {
+      top = fit(rect.bottom + 8);
+      if (under(top)) {
+        bar.hidden = true;
+        return;
+      }
+    }
     bar.style.left = `${left}px`;
     bar.style.top = `${top}px`;
   };
@@ -145,12 +156,20 @@ export function setupFloatBar(deps: {
     const dy = Math.max(rect.top - e.clientY, 0, e.clientY - rect.bottom);
     if (dx < 110 && dy < 90) {
       window.clearTimeout(hideTimer);
-      showAt(rect);
+      showAt(rect, e.clientX, e.clientY);
     } else {
       scheduleHide();
     }
   };
   document.addEventListener("mousemove", onMove);
+  // A click on the bar between its buttons was meant for the cell beneath: hand it over.
+  bar.addEventListener("mousedown", (e) => {
+    if ((e.target as Element).closest("button, input")) return;
+    e.preventDefault();
+    hide();
+    const cell = document.elementFromPoint?.(e.clientX, e.clientY);
+    if (cell instanceof HTMLInputElement && cell.closest("td[data-rc]")) cell.focus();
+  });
   bar.addEventListener("mouseenter", () => {
     hovered = true;
   });
