@@ -504,28 +504,23 @@ function loadXlsxSheetPart(sheet: Sheet, bytes: Uint8Array, ctx: SheetContext): 
       return;
     }
     const doc = parseXmlText(strFromU8(bytes.subarray(0, span.inner)) + strFromU8(bytes.subarray(span.close)));
-    if (prefix) {
-      // A prefixed root the DOM reader could not strip reads as before; one it did keeps
-      // declaring the prefix, which the rows still use when copied back.
-      if (doc.documentElement.prefix) {
-        sheet.cells = new Map();
-        sheet.maxRow = sheet.maxCol = 0;
-        loadXlsxSheet(sheet, parseXml(bytes), ctx);
-        return;
-      }
-      const uri = new RegExp(`\\sxmlns:${prefix}\\s*=\\s*["']([^"']*)["']`).exec(root![0])?.[1] ?? SS_NS;
-      doc.documentElement.setAttributeNS("http://www.w3.org/2000/xmlns/", `xmlns:${prefix}`, uri);
+    // A prefixed root the DOM reader could not strip reads as before; for one it did, the rows
+    // drop the prefix as they leave the part, so a save never mixes prefixed and unprefixed names.
+    if (prefix && doc.documentElement.prefix) {
+      sheet.cells = new Map();
+      sheet.maxRow = sheet.maxCol = 0;
+      loadXlsxSheet(sheet, parseXml(bytes), ctx);
+      return;
     }
     acc.resolve();
     loadXlsxSheet(sheet, doc, ctx, rows);
-    deferRows(sheet, bytes, rows, doc.documentElement);
+    deferRows(sheet, bytes, rows, doc.documentElement, prefix);
     return;
   }
   loadXlsxSheet(sheet, parseXml(bytes), ctx);
 }
 
 interface ScannedRows { attrs: RawRow[]; r: number[]; start: number[]; end: number[]; implicit: number[] }
-const SS_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 /** Fill a sheet from its parsed worksheet part. With `scanned`, the cells are already read. */
 function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext, scanned?: ScannedRows): void {

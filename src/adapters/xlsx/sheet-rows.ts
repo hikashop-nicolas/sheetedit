@@ -52,6 +52,8 @@ interface PendingRows {
   left: number;
   /** The root's namespace declarations, so a row parsed on its own resolves its prefixes. */
   xmlns: string;
+  /** The root's own prefix (x: from the Open XML SDK), dropped from rows as they leave the part. */
+  prefix: string;
 }
 
 const pending = new WeakMap<Sheet, PendingRows>();
@@ -79,7 +81,6 @@ function lastIndexOfSeq(b: Uint8Array, seq: number[], min: number): number {
 const bytesOf = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
 const SD_OPEN = bytesOf("<sheetData");
 const SD_CLOSE = bytesOf("</sheetData>");
-const IS_CLOSE = bytesOf("</is>");
 
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 function decodeEntities(s: string): string {
@@ -115,6 +116,8 @@ function text(b: Uint8Array, s: number, e: number): string {
 
 /** Where the rows of a worksheet part sit: the bytes between <sheetData> and </sheetData>. */
 export function sheetDataSpan(b: Uint8Array, prefix = ""): { open: number; inner: number; close: number } | null {
+  // A prefixed root may still hold an unprefixed <sheetData> under a default namespace.
+  if (prefix && indexOfSeq(b, bytesOf(`<${prefix}:sheetData`), 0, b.length) < 0) prefix = "";
   const openSeq = prefix ? bytesOf(`<${prefix}:sheetData`) : SD_OPEN;
   const open = indexOfSeq(b, openSeq, 0, b.length);
   if (open < 0 || indexOfSeq(b, bytesOf("<!DOCTYPE"), 0, open) >= 0) return null;
@@ -329,11 +332,7 @@ export function scanSheetData(
               if (!cell.hasV) { cell.hasV = true; cell.vText = vt; }
             } else if (ename === N_IS) {
               const s = lt3;
-              if (!eSelf) {
-                const close = indexOfSeq(b, IS_CLOSE, i, to);
-                if (close < 0) throw new ScanFallback("truncated inline string");
-                i = close + IS_CLOSE.length;
-              }
+              if (!eSelf) skipElement(); // to its own close, prefixed or not
               if (!cell.hasIs) { cell.hasIs = true; cell.isXml = utf8.decode(b.subarray(s, i)); }
             } else if (!eSelf) skipElement();
           }
@@ -346,7 +345,7 @@ export function scanSheetData(
 }
 
 /** Keep a sheet's rows as byte ranges of `bytes` until something needs them as elements. */
-export function deferRows(sheet: Sheet, bytes: Uint8Array, rows: { r: number[]; start: number[]; end: number[]; implicit: number[] }, root: Element): void {
+export function deferRows(sheet: Sheet, bytes: Uint8Array, rows: { r: number[]; start: number[]; end: number[]; implicit: number[] }, root: Element, prefix = ""): void {
   const n = rows.r.length;
   if (!n) return;
   let xmlns = "";
@@ -361,6 +360,7 @@ export function deferRows(sheet: Sheet, bytes: Uint8Array, rows: { r: number[]; 
     implicit: rows.implicit,
     left: n,
     xmlns,
+    prefix,
   });
 }
 
@@ -412,7 +412,7 @@ export function materializeRows(sheet: Sheet, rows: Iterable<number> | "all"): v
   const joined = new Uint8Array(len);
   let off = 0;
   for (const part of parts) { joined.set(part, off); off += part.length; }
-  const xml = `<sheetData${p.xmlns}>${utf8.decode(joined)}</sheetData>`;
+  const xml = `<sheetData${p.xmlns}>${utf8.decode(unprefixed(joined, p.prefix))}</sheetData>`;
   const frag = new DOMParser().parseFromString(xml, "application/xml");
   if (frag.getElementsByTagName("parsererror").length) throw new Error("corrupt workbook XML");
   const parsed: Element[] = [];
@@ -503,7 +503,7 @@ export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => strin
   for (let m = re.exec(xml); m; m = re.exec(xml)) {
     pieces.push(strToU8(xml.slice(last, m.index)));
     const [s, t] = runs[Number(m[1])]!;
-    pieces.push(p.bytes.subarray(s, t));
+    pieces.push(unprefixed(p.bytes.subarray(s, t), p.prefix));
     last = m.index + m[0].length;
   }
   pieces.push(strToU8(xml.slice(last)));
@@ -511,6 +511,28 @@ export function serializeSheet(sheet: Sheet, serialize: (doc: Document) => strin
   let off = 0;
   for (const x of pieces) { out.set(x, off); off += x.length; }
   return out;
+}
+
+/**
+ * Row bytes with the root's prefix dropped from their tag names, so they sit in the unprefixed
+ * DOM's default namespace. Safe: the scanner refused any other prefixed name or a prefixed attribute.
+ */
+function unprefixed(b: Uint8Array, prefix: string): Uint8Array {
+  if (!prefix) return b;
+  const pre = bytesOf(prefix + ":");
+  const out = new Uint8Array(b.length);
+  let o = 0;
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i]!;
+    out[o++] = c;
+    if (c !== LT) continue;
+    const j = b[i + 1] === SLASH ? i + 2 : i + 1;
+    if (j === i + 2) out[o++] = SLASH;
+    let k = 0;
+    while (k < pre.length && b[j + k] === pre[k]) k++;
+    i = k === pre.length ? j + k - 1 : j - 1;
+  }
+  return out.subarray(0, o);
 }
 
 const SI_OPEN = bytesOf("<si");

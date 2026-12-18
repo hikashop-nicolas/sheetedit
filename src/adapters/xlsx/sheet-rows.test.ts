@@ -105,3 +105,38 @@ describe("worksheet rows read without a DOM", () => {
     expect([getCell(s, 1, 1)?.value, getCell(s, 1, 2)?.value]).toEqual(["\ufeffabc", "\ufeffdef"]);
   });
 });
+
+// Parts the Open XML SDK writes: every SpreadsheetML name carries the x: prefix.
+function prefixedBook(worksheet: string, sst?: string): Uint8Array {
+  const b = unzipSync(book("", sst));
+  b["xl/worksheets/sheet1.xml"] = strToU8(worksheet);
+  return zipSync(b);
+}
+const XROWS = `<x:row r="1"><x:c r="A1" t="s"><x:v>0</x:v></x:c><x:c r="B1"><x:v>1</x:v></x:c></x:row><x:row r="2" x14ac:dyDescent="0.25"><x:c r="A2" t="str"><x:v>in</x:v></x:c><x:c r="B2"><x:f>B1+1</x:f><x:v>2</x:v></x:c></x:row>`;
+const cellsOf = (bytes: Uint8Array): string[] =>
+  [...readWorkbook(bytes).sheets[0]!.cells.values()].map((c) => `${c.row}:${c.col}=${c.formula ? "=" + c.formula : c.value}`).sort();
+
+describe("worksheet parts with a prefixed root", () => {
+  it("keeps every untouched row after an edit (x:worksheet)", () => {
+    const ws = `\ufeff<?xml version="1.0" encoding="utf-8"?><x:worksheet xmlns:x="${SS}" xmlns:mc="${MC}" mc:Ignorable="x14ac" xmlns:x14ac="${X14AC}"><x:sheetPr><x:outlinePr summaryBelow="1"/></x:sheetPr><x:sheetData>${XROWS}</x:sheetData><x:pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></x:worksheet>`;
+    const wb = readWorkbook(prefixedBook(ws, `<si><t>head</t></si>`));
+    setCellInput(wb.sheets[0]!, 4, 1, "new");
+    const out = writeWorkbook(wb);
+    expect(cellsOf(out)).toEqual(["1:1=head", "1:2=1", "2:1=in", "2:2==B1+1", "4:1=new"]);
+    // One spelling throughout: the copied rows lose the prefix along with the rest of the part.
+    expect(sheetXml(out)).not.toMatch(/<\/?x:/);
+  });
+
+  it("keeps the rows when the edit lands inside them", () => {
+    const ws = `<x:worksheet xmlns:x="${SS}" xmlns:x14ac="${X14AC}"><x:sheetData>${XROWS}</x:sheetData></x:worksheet>`;
+    const wb = readWorkbook(prefixedBook(ws, `<si><t>head</t></si>`));
+    setCellInput(wb.sheets[0]!, 1, 2, "5");
+    expect(cellsOf(writeWorkbook(wb))).toEqual(["1:1=head", "1:2=5", "2:1=in", "2:2==B1+1"]);
+  });
+
+  it("reads a part that spells the same namespace both with and without the prefix", () => {
+    // What an earlier save produced: an unprefixed sheetData holding x:row rows.
+    const ws = `<x:worksheet xmlns="${SS}" xmlns:x="${SS}" xmlns:x14ac="${X14AC}"><sheetData>${XROWS}<x:row r="3"><x:c r="A3" t="inlineStr"><x:is><x:t>is</x:t></x:is></x:c></x:row><row r="4"><c r="A4" t="inlineStr"><is><t>new</t></is></c></row></sheetData></x:worksheet>`;
+    expect(cellsOf(prefixedBook(ws, `<si><t>head</t></si>`))).toEqual(["1:1=head", "1:2=1", "2:1=in", "2:2==B1+1", "3:1=is", "4:1=new"]);
+  });
+});

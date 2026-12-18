@@ -1090,12 +1090,15 @@ export function unprefixRoot(text: string): string {
   const root = m[0];
   const uri = new RegExp(`\\sxmlns:${p}\\s*=\\s*["']([^"']*)["']`).exec(root)?.[1];
   // Only SpreadsheetML: drawing, theme, chart and ODF parts are read by their prefixed names.
-  if (/\sxmlns\s*=/.test(root) || !uri || !SPREADSHEETML.includes(uri)) return text;
+  if (!uri || !SPREADSHEETML.includes(uri)) return text;
+  // A default namespace too is fine only when it is the same one (both spellings in one part).
+  const dflt = /\sxmlns\s*=\s*["']([^"']*)["']/.exec(root)?.[1];
+  if (dflt != null && dflt !== uri) return text;
   if (new RegExp(`\\s${p}:[\\w.-]+\\s*=`).test(text)) return text; // prefixed attributes would lose their binding
   const head = text.slice(0, m.index);
   const body = text.slice(m.index)
     .replace(new RegExp(`<(/?)${p}:`, "g"), "<$1")
-    .replace(new RegExp(`(\\s)xmlns:${p}(\\s*=)`), "$1xmlns$2");
+    .replace(new RegExp(`(\\s)xmlns:${p}(\\s*=\\s*(?:"[^"]*"|'[^']*'))`), dflt != null ? "" : "$1xmlns$2");
   return head + body;
 }
 
