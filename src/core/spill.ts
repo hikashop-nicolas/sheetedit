@@ -21,3 +21,8 @@ export function cannotOverflow(text: string, sizePx: number, colWidthPx: number)
   for (const _ of text) chars++; // code points, so a surrogate pair counts once
   return CELL_PAD_PX + chars * sizePx * WIDEST_CHAR_EM <= colWidthPx;
 }
+
+/** Probe one pixel in each allowed direction using the grid's merge and visibility rules. */
+export function hasSpillRoom(align: "left" | "center" | "right", free: (dir: -1 | 1, budget: number) => number): boolean {
+  return (align !== "right" && free(1, 1) > 0) || (align !== "left" && free(-1, 1) > 0);
+}

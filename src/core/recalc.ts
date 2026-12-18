@@ -3,7 +3,7 @@ import { odfNamesForCalc } from "./odf-names";
 import { intersectScalarRanges } from "./implicit";
 import FormulaParser from "fast-formula-parser";
 import type { Cell, CellKind, Sheet, Workbook } from "./model";
-import { MAX_ROW, colToLetters, commaDecimalText, ensureCell, lettersToCol, formatNumber, getCell, numToStr, parseA1Ref, shiftFormula, typedValue } from "./model";
+import { MAX_COL, MAX_ROW, colToLetters, commaDecimalText, ensureCell, lettersToCol, formatNumber, getCell, numToStr, parseA1Ref, shiftFormula, typedValue } from "./model";
 import { isDateFmt } from "./dates";
 import { dynamicArrayFunctions } from "./dynamic-arrays";
 import { extraFunctions, odfFunctions } from "./functions";
@@ -253,6 +253,26 @@ function depCacheOf(wb: Workbook): Map<string, Array<Record<string, unknown>>> {
 // ---------------------------------------------------------------------------
 // Recalc engine (shared)
 // ---------------------------------------------------------------------------
+
+// Plain A1 arithmetic needs no name, table, range or function expansion.
+const atom = String.raw`(?:\$?[A-Z]{1,3}\$?[1-9][0-9]*|[0-9]+(?:\.[0-9]+)?)`;
+const arithmetic = new RegExp(`^${atom}(?:[-+*/^]${atom})*$`);
+const binaryRefs = /^(\$?[A-Z]{1,3}\$?[1-9]\d{0,6})([-+*/])(\$?[A-Z]{1,3}\$?[1-9]\d{0,6})$/;
+
+interface BinaryRefs {
+  left: { row: number; col: number };
+  right: { row: number; col: number };
+  op: string;
+}
+
+function readBinaryRefs(formula: string): BinaryRefs | undefined {
+  const match = binaryRefs.exec(formula);
+  if (!match) return;
+  const left = parseA1Ref(match[1]!);
+  const right = parseA1Ref(match[3]!);
+  if (!left || !right || left.col > MAX_COL || right.col > MAX_COL || left.row > MAX_ROW || right.row > MAX_ROW) return;
+  return { left, right, op: match[2]! };
+}
 
 export interface FNode {
   sheet: Sheet;
@@ -580,7 +600,9 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       return at.includes("#REF!") ? "#REF!" : at;
     });
   };
+  const plainXlsx = wb.kind === "xlsx" && !wb.definedNames?.size && !wb.localNames?.length;
   const prepare = (formula: string, row: number, sheet: string): string => {
+    if (plainXlsx && arithmetic.test(formula)) return formula;
     const key = `${usedRows()}|${hasTableRef(formula) ? row : ""}|${wb.localNames?.length ? sheet : ""}|${formula}`;
     const hit = prepared.get(key);
     if (hit !== undefined) return hit;
@@ -606,10 +628,22 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   const namedLambdas = new Map<string, string>();
   for (const [n, ref] of wb.definedNames ?? []) if (/^\s*=?\s*(?:_xlfn\.)?LAMBDA\s*\(/i.test(ref)) namedLambdas.set(n.toUpperCase(), ref.replace(/^\s*=/, ""));
 
-  const depParser = new FP.DepParser({ onVariable: (name: string, sheet?: string) => nameToRef(name, sheet) });
+  let depParser: InstanceType<typeof FP.DepParser> | undefined;
   const depCache = depCacheOf(wb);
   const groups = new Map<string, string[]>();
+  // Parse two-reference arithmetic once for both passes. Retain coordinates,
+  // never values: a dependency may itself be computed later in this pass.
+  const pairs = new Map<FNode, BinaryRefs>();
   for (const node of nodes) {
+    const pair = plainXlsx && node.cell.arrayRef == null && readBinaryRefs(node.cell.formula!);
+    if (pair) {
+      pairs.set(node, pair);
+      for (const ref of [pair.left, pair.right]) {
+        const id = idOf(node.sheet.name, ref.row, ref.col);
+        if (index.has(id)) node.deps.add(id);
+      }
+      continue;
+    }
     let refs: Array<Record<string, unknown>> = [];
     try {
       const depSrc = prepare(withRelativeNames(node.cell.formula!, node.sheet.name, node.cell.row, node.cell.col), node.cell.row, node.sheet.name);
@@ -617,6 +651,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       const hit = depCache.get(key);
       if (hit) refs = hit;
       else {
+        depParser ??= new FP.DepParser({ onVariable: (name: string, sheet?: string) => nameToRef(name, sheet) });
         refs = depParser.parse(depSrc, { row: node.cell.row, col: node.cell.col, sheet: node.sheet.name });
         if (depCache.size > 200000) depCache.clear();
         depCache.set(key, refs);
@@ -803,8 +838,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     fixBlankResults(p);
     return p;
   };
-  const parser = build();
-  pool[0] = parser;
+  let parser: ReturnType<typeof build> | undefined;
 
   // Dynamic-array spill: a plain formula (no legacy arrayRef) whose result is a 2-D array with
   // more than one cell spills into the anchor + the range below/right of it. A non-empty obstacle
@@ -870,6 +904,18 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     if (!m.size) return f;
     return f.replace(/"(?:[^"]|"")*"|(?<![\w.!$:])([A-Za-z_\\][\w.]*)(?![\w.(!:])/g, (all, id?: string) => (id && m!.get(id.toUpperCase())) || all);
   };
+  // Keep the full parser for coercions, errors, blanks and non-finite results.
+  const numericPair = (sheet: Sheet, pair: BinaryRefs): number | undefined => {
+    const a = getCell(sheet, pair.left.row, pair.left.col);
+    const b = getCell(sheet, pair.right.row, pair.right.col);
+    const x = typedValue(a), y = typedValue(b);
+    if (typeof x !== "number" || typeof y !== "number") return;
+    const value = pair.op === "+" ? x + y : pair.op === "-" ? x - y : pair.op === "*" ? x * y : x / y;
+    if (!Number.isFinite(value)) return;
+    noteFmt(a);
+    noteFmt(b);
+    return value;
+  };
   let lastSheet: Sheet | undefined;
   for (const node of order) {
     if (keepCycle.has(node.id) || node.keep) continue;
@@ -878,30 +924,35 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     lastSheet = node.sheet;
     let res: unknown;
     sawDateFmt = undefined; // reset per formula; onCell/onRange set it while evaluating
+    const pair = pairs.get(node);
+    if (pair) res = numericPair(node.sheet, pair);
     try {
-      // Request the whole 2D result only for genuine spill candidates: a legacy array formula, a
-      // dynamic-array producer, or a bare range reference. Requesting it for every formula would
-      // change fast-formula-parser's error propagation on lone cell refs (a #REF! becomes #VALUE!).
-      // LET has no runtime scope in the parser, so it is expanded away textually before parsing.
-      let f = prepare(withRelativeNames(node.cell.formula!, node.sheet.name, node.cell.row, node.cell.col), node.cell.row, node.sheet.name);
-      if (node.cell.implicit && node.cell.arrayRef == null && BARE_RANGE_RE.test(f)) f = intersectInline(f, node.cell.row, node.cell.col);
-      // An implicit (pre-dynamic-array) formula over a range reads the whole array, then intersects it below.
-      // A legacy formula reads a range in a one-value place as the cell on its own row or column.
-      if (node.cell.implicit && node.cell.arrayRef == null) {
-        const named = withNameTargets(f, node.sheet.name);
-        if (RANGE_IN_RE.test(named) || /[A-Za-z]:\$?[A-Za-z]|\d:\$?\d/.test(named)) f = intersectScalarRanges(named, node.cell.row, node.cell.col);
+      if (res === undefined) {
+        // Request the whole 2D result only for genuine spill candidates: a legacy array formula, a
+        // dynamic-array producer, or a bare range reference. Requesting it for every formula would
+        // change fast-formula-parser's error propagation on lone cell refs (a #REF! becomes #VALUE!).
+        // LET has no runtime scope in the parser, so it is expanded away textually before parsing.
+        let f = prepare(withRelativeNames(node.cell.formula!, node.sheet.name, node.cell.row, node.cell.col), node.cell.row, node.sheet.name);
+        if (node.cell.implicit && node.cell.arrayRef == null && BARE_RANGE_RE.test(f)) f = intersectInline(f, node.cell.row, node.cell.col);
+        // An implicit (pre-dynamic-array) formula over a range reads the whole array, then intersects it below.
+        // A legacy formula reads a range in a one-value place as the cell on its own row or column.
+        if (node.cell.implicit && node.cell.arrayRef == null) {
+          const named = withNameTargets(f, node.sheet.name);
+          if (RANGE_IN_RE.test(named) || /[A-Za-z]:\$?[A-Za-z]|\d:\$?\d/.test(named)) f = intersectScalarRanges(named, node.cell.row, node.cell.col);
+        }
+        const shape = f;
+        // A legacy cell never spills: array functions there show their first value, as old Excel does.
+        implicitArr = !!node.cell.implicit && node.cell.arrayRef == null && (SPILL_FN_RE.test(f) || RANGE_IN_RE.test(shape));
+        // A typed formula over a range may return an array, which spills as in Excel 365.
+        const wantArray = implicitArr || RANGE_IN_RE.test(f) || node.cell.arrayRef != null || SPILL_FN_RE.test(f) || BARE_RANGE_RE.test(f);
+        // An implicit formula only needs the used rows of a whole column: its own row is one of them.
+        cutWhole = (!wantArray || implicitArr) && wholeColumnsCuttable(f);
+        preparedF = f;
+        inSubtotal = SUBTOTAL_RE.test(f);
+        if (f.includes("_xlpm.") || /LAMBDA\s*\(/i.test(f)) f = stringifyLambdas(f);
+        if (!parser) pool[0] = parser = build();
+        res = parser.parse(f, { row: node.cell.row, col: node.cell.col, sheet: node.sheet.name }, wantArray);
       }
-      const shape = f;
-      // A legacy cell never spills: array functions there show their first value, as old Excel does.
-      implicitArr = !!node.cell.implicit && node.cell.arrayRef == null && (SPILL_FN_RE.test(f) || RANGE_IN_RE.test(shape));
-      // A typed formula over a range may return an array, which spills as in Excel 365.
-      const wantArray = implicitArr || RANGE_IN_RE.test(f) || node.cell.arrayRef != null || SPILL_FN_RE.test(f) || BARE_RANGE_RE.test(f);
-      // An implicit formula only needs the used rows of a whole column: its own row is one of them.
-      cutWhole = (!wantArray || implicitArr) && wholeColumnsCuttable(f);
-      preparedF = f;
-      inSubtotal = SUBTOTAL_RE.test(f);
-      if (f.includes("_xlpm.") || /LAMBDA\s*\(/i.test(f)) f = stringifyLambdas(f);
-      res = parser.parse(f, { row: node.cell.row, col: node.cell.col, sheet: node.sheet.name }, wantArray);
     } catch (err) {
       // Unsupported function / parse error: keep the file's cached value, but
       // say so in the grid instead of silently showing a stale number. On the load pass a cell

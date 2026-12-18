@@ -149,3 +149,36 @@ describe("what the load pass reports", () => {
     expect(getCell(wb.sheets[0]!, 1, 2)?.calcFailed).toBe("name");
   });
 });
+
+describe("plain XLSX arithmetic", () => {
+  it("reads precedents in dependency order, including absolute references and edits", () => {
+    const wb = readWorkbook(makeXlsx(`<row r="1">
+      <c r="A1"><f>$B1+C$1</f></c><c r="B1"><f>C1*D1</f></c>
+      <c r="C1"><v>5</v></c><c r="D1"><v>3</v></c>
+      <c r="E1"><f>B1/C1</f></c><c r="F1"><f>A1-E1</f></c></row>`));
+    const cell = (col: number) => getCell(wb.sheets[0]!, 1, col)!;
+    recalc(wb);
+    expect(cell(6).value).toBe("17");
+    cell(3).value = "6";
+    recalc(wb);
+    expect(cell(6).value).toBe("21");
+  });
+
+  it("agrees with the parser for blanks, text, division by zero and errors", () => {
+    const bytes = makeXlsx(`<row r="1">
+      <c r="A1"><v>5</v></c><c r="B1"><v>0</v></c><c r="C1" t="e"><v>#N/A</v></c>
+      <c r="D1" t="inlineStr"><is><t>abc</t></is></c>
+      <c r="E1"><f>A1/B1</f></c><c r="F1"><f>A1+C1</f></c>
+      <c r="G1"><f>A1-D1</f></c><c r="H1"><f>A1+Z1</f></c></row>`);
+    const results = (forceParser: boolean) => {
+      const wb = readWorkbook(bytes);
+      if (forceParser) wb.definedNames = new Map([["Unrelated", "42"]]);
+      recalc(wb);
+      return [5, 6, 7, 8].map(col => {
+        const { value, kind, calcFailed } = getCell(wb.sheets[0]!, 1, col)!;
+        return { value, kind, calcFailed };
+      });
+    };
+    expect(results(false)).toEqual(results(true));
+  });
+});

@@ -14,7 +14,7 @@ import { setupFloatBar } from "./ui/floatbar";
 import { UndoHistory, applyFields, snapFields, type CellFields, type UndoCellChange } from "./history";
 import type { Cell, CellStyle, DataValidation, Phonetic, ShapeGeom, Sheet, StyleChange, Workbook, SheetControl } from "./model";
 import { fittedRows, refitRows, textRowHeight } from "./row-fit";
-import { cannotOverflow, fontPx } from "./spill";
+import { cannotOverflow, fontPx, hasSpillRoom } from "./spill";
 import { localDateEditText, localDisplay, localNumberInput } from "./regional";
 import { formulaToLocal, inputFromLocal } from "./formula-locale";
 import { cellDisplay, colToLetters, drawingExtent, ensureCell, fontStack, getCell, key, parseA1Ref } from "./model";
@@ -3774,8 +3774,6 @@ export function createSheetEditor(
     const cs = cell.cellStyle;
     const largestPt = cell.richRuns?.length ? Math.max(cs?.fontSize ?? 0, ...cell.richRuns.map((run) => run.size ?? 0)) || undefined : cs?.fontSize;
     if (cannotOverflow(shownOf(cell), fontPx(largestPt), colW)) return undefined;
-    const over = measureCell(cell) - colW;
-    if (over <= 0) return undefined;
     const free = (dir: -1 | 1, budget: number): number => {
       let got = 0;
       for (let n = c + dir, i = 0; got < budget && n >= 1 && i < SPILL_MAX_COLS; n += dir, i++) {
@@ -3787,6 +3785,10 @@ export function createSheetEditor(
       return Math.min(got, budget);
     };
     const align = cell.cellStyle?.align ?? "left";
+    // Measuring a formatted label forces layout. A blocked label cannot spill.
+    if (!hasSpillRoom(align, free)) return undefined;
+    const over = measureCell(cell) - colW;
+    if (over <= 0) return undefined;
     const out =
       align === "right" ? { left: free(-1, over), right: 0 }
       : align === "center" ? { left: free(-1, over / 2), right: free(1, over / 2) }
