@@ -23,6 +23,7 @@ import { writeXlsxDefinedNames } from "./names-write";
 import { writeXlsxTheme } from "./theme-write";
 import { writeXlsxControls } from "./control-write";
 import { setXlsxCellNumFmt } from "./styles";
+import { toFileFormula } from "../../core/xlfn";
 // ---------------------------------------------------------------------------
 // xlsx write: surgical cell/layout writers and the save pass
 // ---------------------------------------------------------------------------
@@ -69,7 +70,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
   if (cell.formula != null) {
     if (!keepF) {
       const f = doc.createElementNS(ns, "f");
-      f.textContent = encodeXstring(cell.formula);
+      f.textContent = encodeXstring(toFileFormula(cell.formula));
       c.appendChild(f);
     }
     if (cell.kind === "n") {

@@ -6,7 +6,7 @@
 // literal and never touches an identifier used as a function call (`name(`).
 
 /** Split `s` on top-level commas, ignoring commas inside parens, braces or string literals. */
-function splitArgs(s: string): string[] {
+export function splitArgs(s: string): string[] {
   const out: string[] = [];
   let depth = 0, inStr = false, start = 0;
   for (let i = 0; i < s.length; i++) {
@@ -22,7 +22,7 @@ function splitArgs(s: string): string[] {
 }
 
 /** Replace whole-identifier occurrences of `name` with `repl`, outside strings and not as a call. */
-function substitute(src: string, name: string, repl: string): string {
+export function substitute(src: string, name: string, repl: string): string {
   const lower = name.toLowerCase();
   let out = "", i = 0, inStr = false;
   while (i < src.length) {
@@ -45,8 +45,15 @@ function substitute(src: string, name: string, repl: string): string {
   return out;
 }
 
+/** Calls `name(...)` of a name bound to a LAMBDA become calls of that LAMBDA itself. */
+function lambdaCalls(src: string, name: string, value: string): string {
+  if (!/^\(*\s*(?:_xlfn\.)?LAMBDA\s*\(/i.test(value)) return src;
+  const re = new RegExp(`(?<![\\w.])${name.replace(/\./g, "\\.")}\\s*\\((\\s*\\))?`, "gi");
+  return src.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(re, (_m, empty?: string) => (empty ? `_LAMBDA.CALL(${value})` : `_LAMBDA.CALL(${value},`)))).join("");
+}
+
 /** Find the index just past the `)` matching the `(` at `open`, or -1. */
-function matchParen(s: string, open: number): number {
+export function matchParen(s: string, open: number): number {
   let depth = 0, inStr = false;
   for (let i = open; i < s.length; i++) {
     const ch = s[i]!;
@@ -89,11 +96,11 @@ export function expandLet(formula: string): string {
     for (let i = 0; i + 1 < args.length - 1; i += 2) {
       let value = args[i + 1]!;
       // A later value may use an earlier name.
-      for (const b of bindings) value = substitute(value, b.name, `(${b.value})`);
+      for (const b of bindings) value = substitute(lambdaCalls(value, b.name, b.value), b.name, `(${b.value})`);
       bindings.push({ name: args[i]!, value });
     }
     let calc = args[args.length - 1]!;
-    for (const b of bindings) calc = substitute(calc, b.name, `(${b.value})`);
+    for (const b of bindings) calc = substitute(lambdaCalls(calc, b.name, b.value), b.name, `(${b.value})`);
     s = s.slice(0, at) + `(${calc})` + s.slice(close + 1);
   }
   return s;
