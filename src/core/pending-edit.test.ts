@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { blankWorkbookBytes } from "./blank";
 import { createSheetEditor } from "./editor";
+import { getCell } from "./model";
+import { readWorkbook } from "./workbook";
 
-// Text typed into a cell lives in its <input> until the edit commits on blur, Enter or Tab. A full
-// grid rebuild (a phone keyboard closing grows the window, a peer's edit, the idle recalc) threw
-// the focused input away, and the typing with it.
+// Text typed into a cell lives in its <input> until the edit commits on blur, Enter or Tab. Two
+// things lost it: a full grid rebuild (a phone keyboard closing grows the window, a peer's edit,
+// the idle recalc) threw the focused input away, and a host saving mid-edit got the old bytes.
 
 beforeAll(() => {
   if (!(globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver) {
@@ -47,4 +49,24 @@ describe("an edit in progress", () => {
     expect(ed.getCellValue("B1")).toBe("peer");
   });
 
+  it("is in the bytes a host saves, and stays in edit", async () => {
+    const { host, ed } = await mount();
+    expect(ed.isDirty()).toBe(false);
+    type(inputAt(host, "2:1"), "1.5");
+    expect(ed.isDirty(), "typed text is an unsaved change").toBe(true);
+    const wb = readWorkbook(await ed.getBytes());
+    expect(getCell(wb.sheets[0]!, 2, 1)?.value).toBe("1.5");
+    const input = inputAt(host, "2:1");
+    expect(document.activeElement).toBe(input);
+    expect(input.value, "the text being typed is left alone").toBe("1.5");
+    type(input, "1.75");
+    input.blur();
+    expect(ed.getCellValue("A2")).toBe("1.75");
+  });
+
+  it("does not count a merely selected cell as a change", async () => {
+    const { host, ed } = await mount();
+    inputAt(host, "1:1").focus();
+    expect(ed.isDirty()).toBe(false);
+  });
 });

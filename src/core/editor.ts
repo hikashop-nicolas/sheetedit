@@ -6165,6 +6165,32 @@ export function createSheetEditor(
     fxbar.setValue(pin.val);
     try { inp.setSelectionRange(pin.ss, pin.se); } catch { /* selection restore is best-effort */ }
   };
+  /** The text being typed into a cell (or the formula bar) that has not been committed yet. */
+  const uncommitted = (): { r: number; c: number; val: string } | null => {
+    if (!editCell) return null;
+    const { r, c } = editCell;
+    const ae = document.activeElement;
+    const inp = inputAt(key(r, c));
+    const val = ae === fxbar.input ? fxbar.input.value : ae === inp && inp ? inp.value : null;
+    if (val == null) return null;
+    const before = rawOf(r, c);
+    return val === before || val === singleLine(before) ? null : { r, c, val };
+  };
+  /** Commits a pending edit so a save includes it; the cell stays in edit with its text and caret. */
+  const flushEdit = (): void => {
+    const p = uncommitted();
+    if (!p) return;
+    const ae = document.activeElement as HTMLInputElement;
+    const [ss, se] = [ae.selectionStart, ae.selectionEnd];
+    commitValue(p.r, p.c, fromTyped(p.val));
+    const inp = inputAt(key(p.r, p.c));
+    if (inp) inp.value = p.val; // refreshDisplays put the formatted value back
+    if (document.activeElement === inp || document.activeElement === fxbar.input) {
+      fxbar.setValue(p.val);
+      try { (document.activeElement as HTMLInputElement).setSelectionRange(ss, se); } catch { /* best-effort */ }
+    }
+    beginEditing(p.r, p.c);
+  };
   const renderGrid = () => {
     const sheet = wb.sheets[active];
     if (!sheet) return;
@@ -6515,7 +6541,7 @@ export function createSheetEditor(
 
   return {
     isDirty() {
-      return dirty;
+      return dirty || !!uncommitted();
     },
     markClean() {
       dirty = false;
@@ -7027,11 +7053,13 @@ export function createSheetEditor(
       renderGrid();
     },
     getText() {
+      flushEdit();
       // No recalc needed: the model is recalculated after every edit, and CSV
       // stores formula text, never computed results.
       return wb.kind === "csv" ? writeCsv(wb) : null;
     },
     async getBytes() {
+      flushEdit(); // a host saving mid-edit (autosave, app switch) keeps what is typed
       // An imported export is never handed back as it came: it is saved in its save format.
       return dirty || wb.importedFrom ? writeWorkbookAsync(wb) : original.slice();
     },
