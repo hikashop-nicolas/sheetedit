@@ -1,5 +1,6 @@
 import type { Cell, CellKind, CellStyle, CondFormat, Phonetic, Sheet, TextRun, Workbook } from "../../core/model";
-import { colToLetters, formatNumber, getCell, key, lettersToCol, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, shiftFormula } from "../../core/model";
+import { strFromU8 } from "fflate";
+import { MAX_COL, MAX_ROW, colToLetters, formatNumber, getCell, key, lettersToCol, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, parseXmlText, shiftFormula } from "../../core/model";
 import { pivotColumnItems, type PivotFunc } from "../../core/pivot";
 import { durationToSerial, isoToSerial } from "../../core/dates";
 import { isInvariantText } from "../../core/regional";
@@ -254,12 +255,47 @@ function odfErrorValue(text: string): string {
   return (code && ODF_ERR[code]) || "#VALUE!";
 }
 
+/**
+ * content.xml, or when it is not well-formed because elements were left open or closed out of
+ * order (a truncated or hand-made file), the same text with its tags balanced.
+ */
+function parseOdsContent(file: Uint8Array): Document {
+  try {
+    return parseXml(file);
+  } catch (e) {
+    try { return parseXmlText(balanceXmlTags(strFromU8(file))); } catch { throw e; }
+  }
+}
+
+/** Close every element left open, and drop end tags that close nothing. */
+export function balanceXmlTags(text: string): string {
+  const tag = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][\s\S]*?>|<(\/?)([^\s/>]+)(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(\/?)>/g;
+  const stack: string[] = [];
+  let out = "", at = 0;
+  for (let m = tag.exec(text); m; m = tag.exec(text)) {
+    const name = m[2];
+    if (!name) continue; // comment, CDATA, declaration
+    out += text.slice(at, m.index);
+    at = m.index + m[0].length;
+    if (m[3]) out += m[0];
+    else if (!m[1]) { stack.push(name); out += m[0]; }
+    else if (stack.includes(name)) {
+      while (stack.length && stack[stack.length - 1] !== name) out += `</${stack.pop()}>`;
+      stack.pop();
+      out += m[0];
+    }
+  }
+  out += text.slice(at);
+  while (stack.length) out += `</${stack.pop()}>`;
+  return out;
+}
+
 export function readOds(files: Record<string, Uint8Array>): Workbook {
   const manifest = files["META-INF/manifest.xml"];
   if (manifest && /encryption-data/.test(new TextDecoder().decode(manifest))) throw new Error("password-protected .ods (ODF encryption) is not supported");
   const contentFile = files["content.xml"];
   if (!contentFile) throw new Error("not an .ods: content.xml missing");
-  const contentDoc = parseXml(contentFile);
+  const contentDoc = parseOdsContent(contentFile);
   const docs = [contentDoc];
   const odsStylesDoc = files["styles.xml"] ? parseXmlOpt(files["styles.xml"]) : undefined;
   if (odsStylesDoc) docs.push(odsStylesDoc);
@@ -293,6 +329,7 @@ export function readOds(files: Record<string, Uint8Array>): Workbook {
   }
   const validationDefs = parseOdsValidations(contentDoc);
   const condFormats = parseOdsCondFormats(contentDoc, styles);
+  const budget = { cells: REPEATED_CELLS_MAX };
   for (const table of Array.from(contentDoc.getElementsByTagName("table:table"))) {
     const name = table.getAttribute("table:name") ?? `Sheet${wb.sheets.length + 1}`;
     const sheet: Sheet = { name, cells: new Map(), maxRow: 0, maxCol: 0, tableEl: table };
@@ -307,7 +344,7 @@ export function readOds(files: Record<string, Uint8Array>): Workbook {
     }
     const prot = readOdsProtection(table);
     if (prot) sheet.protection = prot;
-    readOdsTable(sheet, table, styles);
+    readOdsTable(sheet, table, styles, budget);
     buildOdsValidations(sheet, validationDefs);
     // Conditional formats whose target sheet is this one (empty sheet name = single-sheet target).
     const cfs = condFormats.get(name) ?? (wb.sheets.length === 0 ? condFormats.get("") : undefined);
@@ -783,7 +820,10 @@ function readOdsPivots(wb: Workbook): void {
   }
 }
 
-export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): void {
+/** Cells a workbook may make out of repeat counts: more is a decompression bomb, not a sheet. */
+const REPEATED_CELLS_MAX = 1_000_000;
+
+export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles, budget = { cells: REPEATED_CELLS_MAX }): void {
   // Column widths + hidden state: walk <table:table-column> (each may repeat) and map to px.
   const cols = new Map<number, number>();
   const hiddenCols = new Set<number>();
@@ -847,7 +887,8 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
   let headerFrom = 0;
   let headerTo = 0;
   for (const { el: rowEl, header, depth, groupHidden } of rows) {
-    const rrep = Math.max(1, Number(rowEl.getAttribute("table:number-rows-repeated") || "1"));
+    if (rowNum >= MAX_ROW) break; // rows past the sheet's last are dropped, as LibreOffice does
+    const rrep = Math.min(MAX_ROW - rowNum, Math.max(1, Number(rowEl.getAttribute("table:number-rows-repeated") || "1")));
     const rowStyle = rowEl.getAttribute("table:style-name") ?? undefined;
     const rh = styles.rowH.get(rowStyle ?? "");
     const parsedCells = parseOdsRow(rowEl, styles);
@@ -872,6 +913,9 @@ export function readOdsTable(sheet: Sheet, table: Element, styles: OdsStyles): v
     // A grouped row is in the outline even when it holds no cells, so the gutter bar stays whole.
     if (depth > 0) for (let k = 0; k < Math.min(rrep, REPEAT_CAP); k++) rowOutline.set(rowNum + 1 + k, depth);
     if (rowHidden) for (let k = 0; k < Math.min(rrep, REPEAT_CAP); k++) hiddenRows.add(rowNum + 1 + k);
+    // Charge what the repeats would build before building it.
+    for (const pc of parsedCells) if (pc.has && copies * pc.span > 1) budget.cells -= copies * pc.span;
+    if (budget.cells < 0) throw new Error("this .ods expands to over a million repeated cells, too many to open");
     for (let k = 0; k < copies; k++) {
       const r = rowNum + 1 + k;
       if (rh) rowHeights.set(r, rh);
@@ -982,7 +1026,9 @@ export function parseOdsRow(rowEl: Element, styles: OdsStyles): ParsedOdsCell[] 
   for (const cellEl of Array.from(rowEl.children)) {
     const local = cellEl.localName;
     if (local !== "table-cell" && local !== "covered-table-cell") continue;
-    const crep = Math.max(1, Number(cellEl.getAttribute("table:number-columns-repeated") || "1"));
+    // Columns past the last one a sheet can have are dropped, as LibreOffice drops them.
+    if (col >= MAX_COL) break;
+    const crep = Math.min(MAX_COL - col, Math.max(1, Number(cellEl.getAttribute("table:number-columns-repeated") || "1")));
     const startCol = col + 1;
     col += crep;
     if (local === "covered-table-cell") {
@@ -1017,6 +1063,10 @@ export function parseOdsRow(rowEl: Element, styles: OdsStyles): ParsedOdsCell[] 
     } else if (valueType === "boolean") {
       value = cellEl.getAttribute("office:boolean-value") === "true" ? "TRUE" : "FALSE";
       kind = "b";
+    } else if (valueType === "error" && formulaRaw) {
+      // Excel's ODF export states an error result with its own (non-standard) value type.
+      value = odfErrorValue(cellEl.getAttribute("office:string-value") || text);
+      kind = "e";
     } else if (valueType === "string" && formulaRaw && cellEl.getAttribute("calcext:value-type") === "error") {
       // LibreOffice stores an error result as an empty string, with the error's (localised) text shown.
       value = odfErrorValue(text);

@@ -157,6 +157,23 @@ function patchOdsAnnotations(doc: Document, c: Element, cell: Cell): void {
 const odsTextOf = (c: Element): string =>
   Array.from(c.children).filter((e) => e.localName === "p").map((p) => p.textContent ?? "").join("\n");
 
+/** Whether the element's value attributes already state the cell's value, not just its text. */
+function odsValueMatches(c: Element, cell: Cell): boolean {
+  const vt = c.getAttribute("office:value-type");
+  const err = c.getAttribute("calcext:value-type") === "error";
+  if (cell.kind === "e") return (vt === "string" && err) || vt === "error";
+  if (err) return false;
+  if (cell.kind === "n") {
+    const n = Number(cell.value);
+    if (vt === "date") return c.getAttribute("office:date-value") === serialToIso(n);
+    if (vt === "time") return c.getAttribute("office:time-value") === serialToDuration(n);
+    return (vt === "float" || vt === "percentage" || vt === "currency") && Number(c.getAttribute("office:value")) === n;
+  }
+  if (cell.kind === "b") return vt === "boolean" && (c.getAttribute("office:boolean-value") === "true") === (cell.value === "TRUE");
+  if (vt == null) return cell.value === "";
+  return vt === "string" && (c.getAttribute("office:string-value") ?? odsTextOf(c)) === cell.value;
+}
+
 function patchOdsCell(doc: Document, cell: Cell): Element {
   const c = cell.el!.cloneNode(true) as Element;
   c.removeAttribute("table:number-columns-repeated");
@@ -187,7 +204,7 @@ function patchOdsCell(doc: Document, cell: Cell): Element {
     // reason to pay that, so leave the paragraphs exactly as they are. Only when there is no
     // structure of our own to write: furigana and rich runs ARE that structure, and authoring
     // either leaves the text identical while still having to be emitted.
-    if (!cell.linkDirty && !cell.phonetic?.length && !cell.richRuns?.length && odsTextOf(c) === (cell.display ?? cell.value)) return c;
+    if (!cell.linkDirty && !cell.phonetic?.length && !cell.richRuns?.length && odsTextOf(c) === (cell.display ?? cell.value) && odsValueMatches(c, cell)) return c;
     applyOdsValue(doc, c, cell);
   }
   return c;
@@ -839,6 +856,45 @@ export function setOdsMerge(sheet: Sheet, r1: number, c1: number, r2: number, c2
   if (tl) tl.edited = true;
 }
 
+/** Two row elements that say the same thing apart from how many times each repeats. */
+function sameRow(a: Element, b: Element): boolean {
+  const ra = a.getAttribute("table:number-rows-repeated"), rb = b.getAttribute("table:number-rows-repeated");
+  a.removeAttribute("table:number-rows-repeated");
+  b.removeAttribute("table:number-rows-repeated");
+  const same = a.isEqualNode(b);
+  if (ra != null) a.setAttributeNS(ODS.table, "table:number-rows-repeated", ra);
+  if (rb != null) b.setAttributeNS(ODS.table, "table:number-rows-repeated", rb);
+  return same;
+}
+
+/** Put a cell element at a column of a row, splitting the repeated cell that covered it. */
+function putOdsCell(rowEl: Element, col: number, el: Element): void {
+  let at = 1;
+  for (let c = rowEl.firstElementChild; c; c = c.nextElementSibling) {
+    if (c.localName !== "table-cell" && c.localName !== "covered-table-cell") continue;
+    const rep = Math.max(1, Number(c.getAttribute("table:number-columns-repeated") || "1"));
+    if (col >= at + rep) { at += rep; continue; }
+    const part = (n: number): Element => {
+      const p = c.cloneNode(true) as Element;
+      if (n > 1) p.setAttributeNS(ODS.table, "table:number-columns-repeated", String(n));
+      else p.removeAttribute("table:number-columns-repeated");
+      return p;
+    };
+    if (col > at) rowEl.insertBefore(part(col - at), c);
+    rowEl.insertBefore(el, c);
+    if (at + rep - 1 > col) rowEl.insertBefore(part(at + rep - 1 - col), c);
+    rowEl.removeChild(c);
+    return;
+  }
+  // Past the row's last cell: pad with empty cells up to it.
+  if (col > at) {
+    const pad = rowEl.ownerDocument.createElementNS(ODS.table, "table:table-cell");
+    if (col - at > 1) pad.setAttributeNS(ODS.table, "table:number-columns-repeated", String(col - at));
+    rowEl.appendChild(pad);
+  }
+  rowEl.appendChild(el);
+}
+
 export function writeOds(wb: Workbook): void {
   writeOdsFreezes(wb); // frozen panes live in settings.xml, not content.xml
   writeOdsProtections(wb); // sheet / workbook protection lives on the table elements
@@ -880,6 +936,10 @@ export function writeOds(wb: Workbook): void {
     }
     const maxRow = Math.max(1, sheet.maxRow);
     const maxCol = Math.max(1, sheet.maxCol, mergeMaxCol);
+    // The last column needing an explicit cell on each row: content or a merge edge.
+    const lastOnRow = new Map<number, number>();
+    const noteLast = (r: number, c: number) => { if (c > (lastOnRow.get(r) ?? 0)) lastOnRow.set(r, c); };
+    for (const k of [...sheet.cells.keys(), ...covered, ...spanAt.keys()]) { const i = k.indexOf(":"); noteLast(Number(k.slice(0, i)), Number(k.slice(i + 1))); }
     // Repeated content runs beyond the expansion cap, re-emitted verbatim.
     const runAt = new Map<number, { to: number; el: Element }>();
     let lastRow = maxRow;
@@ -895,6 +955,31 @@ export function writeOds(wb: Workbook): void {
       if (from <= rr.to) runAt.set(from, { to: rr.to, el: rr.el });
       lastRow = Math.max(lastRow, rr.to);
     }
+    // Model cells that sit inside a preserved content run (typed into after reading).
+    const runRows = new Map<{ to: number; el: Element }, number[]>();
+    const rowCells = new Map<number, Cell[]>();
+    if (runAt.size) {
+      const runs = [...runAt].map(([from, run]) => ({ from, run }));
+      for (const cell of sheet.cells.values()) {
+        const hit = runs.find((x) => cell.row >= x.from && cell.row <= x.run.to);
+        if (!hit) continue;
+        const list = rowCells.get(cell.row);
+        if (list) list.push(cell);
+        else {
+          rowCells.set(cell.row, [cell]);
+          const rows = runRows.get(hit.run);
+          if (rows) rows.push(cell.row);
+          else runRows.set(hit.run, [cell.row]);
+        }
+      }
+      for (const rows of runRows.values()) rows.sort((x, y) => x - y);
+    }
+    // Rows with something of their own to write; every other row is an empty repeat.
+    const busy = new Set<number>([...lastOnRow.keys(), ...templAt.keys(), ...(sheet.odsRowEls?.keys() ?? []), ...(sheet.odsRowStyles?.keys() ?? []),
+      ...(sheet.hiddenRows ?? []), ...(sheet.filterHidden ?? []), ...(sheet.rowOutline?.keys() ?? []), ...(sheet.odsRowTails?.keys() ?? [])]);
+    if (sheet.odsHeaderRows) for (let r = sheet.odsHeaderRows.from; r <= sheet.odsHeaderRows.to; r++) busy.add(r);
+    for (const r of runAt.keys()) busy.add(r);
+    const busyRows = [...busy].sort((x, y) => x - y);
     // Original header-rows group: its rows are re-wrapped in a fresh group element.
     const hdr = sheet.odsHeaderRows;
     const headerEl = hdr ? (hdr.el.cloneNode(false) as Element) : null;
@@ -916,21 +1001,56 @@ export function writeOds(wb: Workbook): void {
         groupStack.push(g);
         allGroups.push(g);
       }
-      (groupStack[groupStack.length - 1] ?? table).appendChild(rowEl);
+      const parent = groupStack[groupStack.length - 1] ?? table;
+      // A row identical to the one before it joins it as a repeat, so expanded runs fold back.
+      const prev = parent.lastElementChild;
+      if (prev?.localName === "table-row" && sameRow(prev, rowEl)) {
+        const reps = (e: Element) => Math.max(1, Number(e.getAttribute("table:number-rows-repeated") || "1"));
+        prev.setAttributeNS(ODS.table, "table:number-rows-repeated", String(reps(prev) + reps(rowEl)));
+        return;
+      }
+      parent.appendChild(rowEl);
     };
     for (let r = 1; r <= lastRow; r++) {
       const run = runAt.get(r);
       if (run) {
+        // A row of the run that now holds model cells (typed into) is written on its own, as the
+        // run's row with those cells in place; the rest of the run stays one repeated element.
+        const touched = runRows.get(run)?.filter((t) => t >= r);
+        const stop = touched?.length ? touched[0]! - 1 : run.to;
+        if (stop < r) {
+          const own = run.el.cloneNode(true) as Element;
+          own.removeAttribute("table:number-rows-repeated");
+          for (const cell of rowCells.get(r) ?? []) putOdsCell(own, cell.col, makeOdsCell(doc, cell, !!cell.edited));
+          appendRow(own, r);
+          if (r < run.to) runAt.set(r + 1, run);
+          continue;
+        }
         // The preserved tail of a repeated content run: one clone with its repeat count.
         const clone = run.el.cloneNode(true) as Element;
-        const n = run.to - r + 1;
+        const n = stop - r + 1;
         if (n > 1) clone.setAttributeNS(ODS.table, "table:number-rows-repeated", String(n));
         else clone.removeAttribute("table:number-rows-repeated");
         appendRow(clone, r);
-        r = run.to;
+        if (stop < run.to) runAt.set(stop + 1, run);
+        r = stop;
         continue;
       }
       if (r > maxRow) continue; // gaps past the content extent existed only as empty runs
+      if (!busy.has(r)) {
+        // A stretch of rows with nothing of their own: one empty row, repeated.
+        let lo = 0, hi = busyRows.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (busyRows[mid]! > r) hi = mid; else lo = mid + 1; }
+        const end = Math.min(maxRow, (busyRows[lo] ?? maxRow + 1) - 1);
+        const empty = doc.createElementNS(ODS.table, "table:table-row");
+        if (end > r) empty.setAttributeNS(ODS.table, "table:number-rows-repeated", String(end - r + 1));
+        const filler = doc.createElementNS(ODS.table, "table:table-cell");
+        if (maxCol > 1) filler.setAttributeNS(ODS.table, "table:number-columns-repeated", String(maxCol));
+        empty.appendChild(filler);
+        appendRow(empty, r);
+        r = end;
+        continue;
+      }
       const templ = templAt.get(r);
       const orig = sheet.odsRowEls?.get(r) ?? templ;
       const rowEl = orig ? (orig.cloneNode(false) as Element) : doc.createElementNS(ODS.table, "table:table-row");
@@ -942,13 +1062,7 @@ export function writeOds(wb: Workbook): void {
       if (sheet.filterHidden?.has(r) || sheet.hiddenRows?.has(r)) rowEl.setAttributeNS(ODS.table, "table:visibility", "collapse");
       else rowEl.removeAttributeNS(ODS.table, "visibility");
       // The last column needing an explicit cell: content or a merge edge on this row.
-      let lastContent = 0;
-      for (let c = maxCol; c >= 1; c--) {
-        if (getCell(sheet, r, c) || covered.has(key(r, c)) || spanAt.has(key(r, c))) {
-          lastContent = c;
-          break;
-        }
-      }
+      const lastContent = lastOnRow.get(r) ?? 0;
       for (let c = 1; c <= lastContent; c++) {
         if (covered.has(key(r, c))) {
           const origCov = sheet.odsCoveredEls?.get(key(r, c));
@@ -958,8 +1072,18 @@ export function writeOds(wb: Workbook): void {
           continue;
         }
         const cell = getCell(sheet, r, c);
-        const el = cell ? makeOdsCell(doc, cell, !!cell.edited) : doc.createElementNS(ODS.table, "table:table-cell");
         const span = spanAt.get(key(r, c));
+        if (!cell && !span) {
+          // A gap between cells: one empty cell repeated up to the next thing on the row.
+          let n = 1;
+          while (c + n < lastContent && !getCell(sheet, r, c + n) && !covered.has(key(r, c + n)) && !spanAt.has(key(r, c + n))) n++;
+          const gap = doc.createElementNS(ODS.table, "table:table-cell");
+          if (n > 1) gap.setAttributeNS(ODS.table, "table:number-columns-repeated", String(n));
+          rowEl.appendChild(gap);
+          c += n - 1;
+          continue;
+        }
+        const el = cell ? makeOdsCell(doc, cell, !!cell.edited) : doc.createElementNS(ODS.table, "table:table-cell");
         if (span) {
           if (span.cs > 1) el.setAttributeNS(ODS.table, "table:number-columns-spanned", String(span.cs));
           if (span.rs > 1) el.setAttributeNS(ODS.table, "table:number-rows-spanned", String(span.rs));

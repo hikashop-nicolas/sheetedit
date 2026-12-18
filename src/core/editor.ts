@@ -26,8 +26,8 @@ import { applyLineOp, syncXlsxMerges, type LineOp } from "./structure";
 import { columnFilterValues, filterHiddenRows, sortedPositions, sortRange } from "./range-ops";
 import { addSheet, renameSheet, deleteSheet, moveSheet, setSheetVisibility, sheetsEditable, visibleSheetCount } from "./sheet-ops";
 import { SHEETEDIT_CSS } from "./ui/styles.generated";
-import { isArrayMember, splitsArray } from "./array-member";
-import { SHEET_LOCK_DEFAULTS, canEditRange, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, type SheetLock, type SheetProtection } from "./protection";
+import { splitsArray } from "./array-member";
+import { SHEET_LOCK_DEFAULTS, canEditRange, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, splitsPivot, type SheetLock, type SheetProtection } from "./protection";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, PAPER_SIZES, toggleBreak, type PrintSetup } from "./print";
 import { BUILTIN_THEMES, setWorkbookTheme } from "./theme";
 import { buildPrintJob, type PrintJob } from "./print-render";
@@ -550,15 +550,15 @@ export function createSheetEditor(
     return ok;
   };
   const sheetAt = () => wb.sheets[active];
-  /** Why cells of this rectangle cannot change: a sheet with no cells, a locked cell, part of an array. */
-  const editRefusal = (sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }): string | null =>
-    isGridless(sheet) ? "noCellsSheet" : !canEditRange(sheet, g) ? "protectedCell" : (g.r1 === g.r2 && g.c1 === g.c2 ? isArrayMember(sheet!, g.r1, g.c1) : splitsArray(sheet!, g)) ? "arrayPartEdit" : null;
-  /** Cell edits: allowed unless the sheet is protected and the target cell is locked. */
-  const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }): boolean => {
-    const why = editRefusal(sheetAt(), g);
+  /** Why cells of this rectangle cannot change: no cells, a locked cell, part of an array or a pivot table. */
+  const editRefusal = (sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }, formula = false): string | null =>
+    isGridless(sheet) ? "noCellsSheet" : !canEditRange(sheet, g) ? "protectedCell" : splitsArray(sheet, g, formula) ? "arrayPartEdit" : splitsPivot(sheet, g) ? "pivotPart" : null;
+  /** Cell edits: refused with the reason editRefusal gives. A formula may re-enter an array at its anchor. */
+  const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }, formula = false): boolean => {
+    const why = editRefusal(sheetAt(), g, formula);
     return why ? allow(false, why) : true;
   };
-  const allowCellEdit = (r: number, c: number): boolean => allowRangeEdit({ r1: r, c1: c, r2: r, c2: c });
+  const allowCellEdit = (r: number, c: number, formula = false): boolean => allowRangeEdit({ r1: r, c1: c, r2: r, c2: c }, formula);
   /** Non-cell actions gated by one of the sheet's per-action flags. */
   const allowAction = (flag: SheetLock, message = "protectedSheet"): boolean =>
     allow(!isBlocked(sheetAt(), flag), isGridless(sheetAt()) ? "noCellsSheet" : message);
@@ -3317,7 +3317,7 @@ export function createSheetEditor(
   // Commit a raw value into a cell and refresh (shared by the grid and the formula bar).
   const commitValue = (r: number, c: number, raw: string) => {
     const sheet = wb.sheets[active]!;
-    if (!allowCellEdit(r, c)) return;
+    if (!allowCellEdit(r, c, raw.startsWith("="))) return;
     recordCells([{ r, c }], () => setCellInput(sheet, r, c, raw));
     recalc(wb);
     mark();

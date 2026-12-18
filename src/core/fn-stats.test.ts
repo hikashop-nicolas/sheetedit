@@ -145,6 +145,10 @@ describe("regression", () => {
     const t = cols([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [133890, 135000, 135790, 137300, 138130, 139100, 139900, 141120, 141890, 143230, 144000, 145290], [13, 14, 15, 16, 17]);
     expect(grid("TREND(B1:B12,A1:A12,C1:C5)", t).map((r) => Math.round(Number(r[0])))).toEqual([146172, 147190, 148208, 149226, 150244]);
   });
+  it("FREQUENCY counts in the bins' own order, numerically", () => {
+    const d = cols([1, 5, 15, 25, 12, 100], [20, 10, 100]);
+    expect(grid("FREQUENCY(A1:A6,B1:B3)", d).map((r) => r[0])).toEqual(["2", "2", "2", "0"]);
+  });
   it("MINVERSE", () => {
     expect(grid("MINVERSE({4,-1;2,0})", "1\n").map((r) => r.map(Number))).toEqual([[0, 0.5], [-1, 2]]);
     const g = grid("MINVERSE({1,2,1;3,4,-1;0,2,0})", "1\n").map((r) => r.map(Number));

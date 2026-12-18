@@ -123,6 +123,7 @@ const sv: Record<string, string> = {
   protectPasswordNote: "Filen har ett skyddslösenord. Det behålls som det är när du sparar, men om du tar bort skyddet här försvinner det utan att lösenordet efterfrågas.",
   protectedCell: "Cellen är låst. Ta bort bladskyddet för att redigera den.",
   arrayPartEdit: "Du kan inte ändra en del av en matrisformel. Markera hela området för att rensa den, eller redigera den första cellen.",
+  pivotPart: "Du kan inte ändra en del av en pivottabell: cellerna byggs om från källdata. Redigera källan eller själva pivottabellen.",
   protectedSheet: "Den åtgärden är blockerad medan bladet är skyddat.",
   protectedStructure: "Arbetsbokens struktur är skyddad, så blad kan inte läggas till, tas bort, byta namn eller flyttas.",
   protectedUnprotectFirst: "Ta först bort bladskyddet för att ändra vilka celler som är låsta.",

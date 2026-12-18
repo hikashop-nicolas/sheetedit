@@ -123,6 +123,7 @@ const nb: Record<string, string> = {
   protectPasswordNote: "Denne filen har et beskyttelsespassord. Det beholdes uendret når du lagrer, men hvis du fjerner beskyttelsen her, forsvinner det uten at du blir spurt om det.",
   protectedCell: "Denne cellen er låst. Opphev arkbeskyttelsen for å redigere den.",
   arrayPartEdit: "Du kan ikke endre en del av en matriseformel. Merk hele området for å tømme den, eller rediger den første cellen.",
+  pivotPart: "Du kan ikke endre en del av en pivottabell: cellene bygges på nytt fra kildedataene. Rediger kilden eller selve pivottabellen.",
   protectedSheet: "Den handlingen er blokkert mens arket er beskyttet.",
   protectedStructure: "Arbeidsbokstrukturen er beskyttet, så ark kan ikke legges til, slettes, gis nytt navn eller flyttes.",
   protectedUnprotectFirst: "Opphev arkbeskyttelsen først for å endre hvilke celler som er låst.",

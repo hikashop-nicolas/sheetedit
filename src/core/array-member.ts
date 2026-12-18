@@ -22,11 +22,14 @@ export function isArrayMember(sheet: Sheet, row: number, col: number): boolean {
   return arrayRanges(sheet).some(({ anchor, rect }) => inside(rect, row, col) && !(anchor.row === row && anchor.col === col));
 }
 
-/** True when a range edit would change part of an array: it touches one without covering all of it. */
-export function splitsArray(sheet: Sheet, g: Rect): boolean {
-  return arrayRanges(sheet).some(({ rect: a }) => {
+/** True when a range edit would change part of an array: it touches one without covering all of it.
+ * A formula typed into the anchor alone re-enters the array, as in Excel and LibreOffice. */
+export function splitsArray(sheet: Sheet | undefined, g: Rect, formulaAtAnchor = false): boolean {
+  if (!sheet) return false;
+  return arrayRanges(sheet).some(({ anchor, rect: a }) => {
     const touches = a.r1 <= g.r2 && a.r2 >= g.r1 && a.c1 <= g.c2 && a.c2 >= g.c1;
     const covers = g.r1 <= a.r1 && g.r2 >= a.r2 && g.c1 <= a.c1 && g.c2 >= a.c2;
-    return touches && !covers;
+    const reEnter = formulaAtAnchor && g.r1 === g.r2 && g.c1 === g.c2 && g.r1 === anchor.row && g.c1 === anchor.col;
+    return touches && !covers && !reEnter;
   });
 }

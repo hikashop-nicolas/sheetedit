@@ -74,7 +74,9 @@ export function readWorkbook(bytes: Uint8Array, opts: ReadOptions = {}, preunzip
   if (files["xl/workbook.xml"]) return readXlsx(files, { lazySheets: opts.lazySheets });
   if (files["content.xml"]) {
     const mt = files["mimetype"] ? strFromU8(files["mimetype"]) : "";
-    if (!mt || mt.includes("spreadsheet")) return readOds(files);
+    // An encrypted package says so in its manifest whatever its type: readOds reports it.
+    const encrypted = !!files["META-INF/manifest.xml"] && strFromU8(files["META-INF/manifest.xml"]).includes("encryption-data");
+    if (!mt || mt.includes("spreadsheet") || (encrypted && mt.includes("calc"))) return readOds(files);
   }
   throw new Error("unrecognized workbook: expected .xlsx or .ods");
 }

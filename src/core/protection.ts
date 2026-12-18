@@ -118,3 +118,10 @@ export const hasPassword = (p: { password?: ProtectionPassword } | undefined): b
   const pw = p?.password;
   return !!(pw?.legacy || pw?.hash);
 };
+
+/** Whether a change to the rectangle would alter only part of a pivot table's output, which is rebuilt from its source. */
+export function splitsPivot(sheet: Sheet | undefined, range: { r1: number; c1: number; r2: number; c2: number }): boolean {
+  return !!sheet?.pivotTables?.some(({ targetRange: t }) =>
+    !!t && !(t.r2 < range.r1 || t.r1 > range.r2 || t.c2 < range.c1 || t.c1 > range.c2) &&
+    !(t.r1 >= range.r1 && t.r2 <= range.r2 && t.c1 >= range.c1 && t.c2 <= range.c2));
+}
