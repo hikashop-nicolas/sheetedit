@@ -320,7 +320,16 @@ the original bytes exactly, on every real stream tested, and a changed one reads
 through the whole save. But LibreOffice does not surface ActiveX from `.xlsx` at all, so unlike the
 VBA writer, which an independent engine could be made to *run*, there is no outside judge here. It
 opens a rewritten file without complaint, and that is all that proves. A third-party ActiveX control is genuinely opaque,
-since OOXML says its content is determined by the control itself, and it is preserved untouched.
+since OOXML says its content is determined by the control itself: it is preserved untouched and
+drawn as a placeholder naming it, with the snapshot picture the file stores for it when there is one.
+
+**Objects the editor shows but does not own.** An embedded OLE object (a Word document, a PDF, a
+package) is drawn as its preview picture and can be moved and resized; its own part is never
+rewritten. SmartArt is drawn from the drawing the authoring app cached for it, read-only. WordArt
+draws its outline, gradient and shadow, and its arch warps follow a curve. A query table fed by an
+ODBC, OLE DB, web or text connection is framed and tagged with the connection's name; it is not
+refreshed. In `.ods`, embedded objects show the same way, a cell's notes are all shown and edited,
+and a validation rule sheetedit cannot model marks its cells and quotes itself in the tooltip.
 
 State lives in two places in an `.xlsx` and both are read and written: the modern `ctrlProps` part
 and the legacy VML drawing that positions the control. Files predating `ctrlProps` carry everything
