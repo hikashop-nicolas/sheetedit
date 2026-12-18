@@ -241,6 +241,8 @@ export interface FNode {
   cell: Cell;
   id: string;
   deps: Set<string>;
+  /** Shared range groups this formula reads (keys of the pass's group map). */
+  groups?: Set<string>;
 }
 
 // Formulas whose result may be a 2-D array (so it must be requested whole and spilled).
@@ -576,6 +578,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
 
   const depParser = new FP.DepParser({ onVariable: (name: string, sheet?: string) => nameToRef(name, sheet) });
   const depCache = depCacheOf(wb);
+  const groups = new Map<string, string[]>();
   for (const node of nodes) {
     let refs: Array<Record<string, unknown>> = [];
     try {
@@ -596,20 +599,30 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       if (ref.from) {
         const from = ref.from as { row: number; col: number };
         const to = ref.to as { row: number; col: number };
-        const arr = bySheet.get(sName);
-        if (arr) {
-          let lo = 0;
-          let hi = arr.length;
-          while (lo < hi) {
-            const mid = (lo + hi) >> 1;
-            if (arr[mid]!.cell.row < from.row) lo = mid + 1;
-            else hi = mid;
+        // Formulas reading the same range share one group node, so N lookups over a column of M
+        // formulas cost N + M edges instead of N x M.
+        const gk = `${sName}\u0000${from.row},${from.col},${to.row},${to.col}`;
+        let members = groups.get(gk);
+        if (!members) {
+          members = [];
+          const arr = bySheet.get(sName);
+          if (arr) {
+            let lo = 0;
+            let hi = arr.length;
+            while (lo < hi) {
+              const mid = (lo + hi) >> 1;
+              if (arr[mid]!.cell.row < from.row) lo = mid + 1;
+              else hi = mid;
+            }
+            for (let i = lo; i < arr.length && arr[i]!.cell.row <= to.row; i++) {
+              const col = arr[i]!.cell.col;
+              if (col >= from.col && col <= to.col) members.push(arr[i]!.id);
+            }
           }
-          for (let i = lo; i < arr.length && arr[i]!.cell.row <= to.row; i++) {
-            const col = arr[i]!.cell.col;
-            if (col >= from.col && col <= to.col) node.deps.add(arr[i]!.id);
-          }
+          groups.set(gk, members);
         }
+        if (members.length === 1) node.deps.add(members[0]!);
+        else if (members.length) (node.groups ??= new Set()).add(gk);
       } else {
         const depId = idOf(sName, ref.row as number, ref.col as number);
         if (index.has(depId)) node.deps.add(depId);
@@ -617,21 +630,32 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     }
   }
 
-  // Kahn topological sort: dependencies evaluated before dependents.
+  // Kahn topological sort: dependencies evaluated before dependents. A range group is a node of
+  // its own that is done once all its members are.
   const indeg = new Map<string, number>();
   const dependents = new Map<string, string[]>();
-  for (const node of nodes) indeg.set(node.id, node.deps.size);
-  for (const node of nodes)
-    for (const d of node.deps) {
-      if (!dependents.has(d)) dependents.set(d, []);
-      dependents.get(d)!.push(node.id);
-    }
+  const addDependent = (d: string, id: string): void => {
+    const list = dependents.get(d);
+    if (list) list.push(id);
+    else dependents.set(d, [id]);
+  };
+  for (const node of nodes) {
+    indeg.set(node.id, node.deps.size + (node.groups?.size ?? 0));
+    for (const d of node.deps) addDependent(d, node.id);
+    for (const g of node.groups ?? []) addDependent(g, node.id);
+  }
+  for (const [gk, members] of groups) {
+    if (members.length < 2 || !dependents.has(gk)) continue;
+    indeg.set(gk, members.length);
+    for (const m of members) addDependent(m, gk);
+  }
   const queue: string[] = [];
   for (const node of nodes) if ((indeg.get(node.id) ?? 0) === 0) queue.push(node.id);
   const order: FNode[] = [];
-  while (queue.length) {
-    const id = queue.shift()!;
-    order.push(index.get(id)!);
+  for (let q = 0; q < queue.length; q++) {
+    const id = queue[q]!;
+    const node = index.get(id);
+    if (node) order.push(node);
     for (const dep of dependents.get(id) ?? []) {
       const d = (indeg.get(dep) ?? 1) - 1;
       indeg.set(dep, d);
@@ -641,6 +665,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   if (order.length < nodes.length) {
     const seen = new Set(order.map((n) => n.id)); // cycles: best-effort single pass
     const leftovers = nodes.filter((n) => !seen.has(n.id));
+    for (const n of leftovers) for (const g of n.groups ?? []) for (const m of groups.get(g) ?? []) n.deps.add(m);
     // A leftover merely DOWNSTREAM of a cycle computes (from stale inputs) and is
     // not itself circular; the true cycle members also survive a reverse peel
     // (repeatedly removing leftovers that nothing left depends on).
@@ -667,6 +692,9 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   // serial). Note the first date-formatted cell each formula reads, then inherit it for display.
   let sawDateFmt: string | number | undefined;
   let inSubtotal = false;
+  // Big ranges read during this pass, keyed by sheet and bounds, valid while their sheet's version holds.
+  const rangeCache = new Map<string, { ver: number; rows: unknown[][]; dateFmt: string | number | undefined }>();
+  const sheetVer = new Map<Sheet, number>();
   const noteFmt = (c: Cell | undefined) => {
     if (c?.numFmt != null && isDateFmt(c.numFmt)) sawDateFmt ??= c.numFmt;
   };
@@ -680,10 +708,23 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       return argValue(c);
     },
     onRange: (ref: { sheet?: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
-      if (sheetOf(ref.sheet) === null) return [[FE.REF]];
+      const target = sheetOf(ref.sheet);
+      if (target === null) return [[FE.REF]];
       const out: unknown[][] = [];
       const whole = cutWhole && ref.from.row === 1 && ref.to.row === MAX_ROW;
       const to = whole ? { row: usedRows(), col: ref.to.col } : capRange(ref.from, ref.to, ref.sheet ?? defaultSheet, extentOf);
+      // A big range read again before its sheet changed is served from the last read.
+      const big = target && (to.row - ref.from.row + 1) * (to.col - ref.from.col + 1) >= 256;
+      const ck = big ? `${target.name}\u0000${ref.from.row},${ref.from.col},${to.row},${to.col},${inSubtotal ? 1 : 0}` : "";
+      if (big) {
+        const hit = rangeCache.get(ck);
+        if (hit && hit.ver === (sheetVer.get(target) ?? 0)) {
+          if (hit.dateFmt != null) sawDateFmt ??= hit.dateFmt;
+          return hit.rows.map((r) => r.slice());
+        }
+      }
+      const before = sawDateFmt;
+      sawDateFmt = undefined;
       for (let r = ref.from.row; r <= to.row; r++) {
         const rowArr: unknown[] = [];
         for (let c = ref.from.col; c <= to.col; c++) {
@@ -693,6 +734,12 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
           rowArr.push(inSubtotal && cl?.formula != null && SUBTOTAL_RE.test(cl.formula) ? null : argValue(cl));
         }
         out.push(rowArr);
+      }
+      const dateFmt = sawDateFmt;
+      sawDateFmt = before ?? dateFmt;
+      if (big) {
+        rangeCache.set(ck, { ver: sheetVer.get(target) ?? 0, rows: out, dateFmt });
+        return out.map((r) => r.slice());
       }
       return out;
     },
@@ -771,7 +818,11 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     if (!m.size) return f;
     return f.replace(/"(?:[^"]|"")*"|(?<![\w.!$:])([A-Za-z_\\][\w.]*)(?![\w.(!:])/g, (all, id?: string) => (id && m!.get(id.toUpperCase())) || all);
   };
+  let lastSheet: Sheet | undefined;
   for (const node of order) {
+    // The previous formula may have changed its sheet's values, so cached reads of it are stale.
+    if (lastSheet) sheetVer.set(lastSheet, (sheetVer.get(lastSheet) ?? 0) + 1);
+    lastSheet = node.sheet;
     let res: unknown;
     sawDateFmt = undefined; // reset per formula; onCell/onRange set it while evaluating
     try {

@@ -70,13 +70,31 @@ function parseRef(ref: string): { r1: number; c1: number; r2: number; c2: number
   return { r1: p1.row, c1: p1.col, r2: p2.row, c2: p2.col };
 }
 
+// Recalc asks for the tables once per formula with a structured reference: parsing the parts each
+// time made a table-heavy workbook take minutes. Cached on the identity of the parts it read.
+const tableCache = new WeakMap<Workbook, { parts: unknown[]; tables: WorkbookTable[] }>();
+
 /** All Excel tables in the workbook, resolved to their sheet via the worksheet rels. */
 export function listWorkbookTables(wb: Workbook): WorkbookTable[] {
+  const parts: unknown[] = [];
+  for (const sheet of wb.sheets) {
+    parts.push(sheet.path);
+    if (sheet.path) parts.push(wb.files[sheet.path.replace(/([^/]+)$/, "_rels/$1.rels")]);
+  }
+  for (const [path, data] of Object.entries(wb.files)) if (/^xl\/tables\/[^/]+\.xml$/i.test(path)) parts.push(path, data);
+  const hit = tableCache.get(wb);
+  if (hit && hit.parts.length === parts.length && hit.parts.every((x, i) => x === parts[i])) return hit.tables.map((t) => ({ ...t }));
+  const tables = readWorkbookTables(wb);
+  tableCache.set(wb, { parts, tables });
+  return tables.map((t) => ({ ...t }));
+}
+
+function readWorkbookTables(wb: Workbook): WorkbookTable[] {
   // Map each table part to the sheet whose rels reference it.
   const sheetOfTable = new Map<string, number>();
   wb.sheets.forEach((sheet, si) => {
     if (!sheet.path) return;
-    const relsPath = sheet.path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+    const relsPath = sheet.path.replace(/([^/]+)$/, "_rels/$1.rels");
     const rels = wb.files[relsPath] ? parseXmlOpt(wb.files[relsPath]!) : undefined;
     if (!rels) return;
     for (const rel of Array.from(rels.getElementsByTagName("Relationship"))) {
@@ -360,7 +378,7 @@ export function createTable(
   );
 
   // The worksheet relationship, and the <tableParts> entry that points at it.
-  const relsPath = (sheet.path ?? "").replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = (sheet.path ?? "").replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc =
     parseXmlOpt(wb.files[relsPath]) ??
     parseXmlOpt(strToU8(`<Relationships xmlns="${PKG_REL_NS}"/>`))!;
