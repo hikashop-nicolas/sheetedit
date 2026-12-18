@@ -565,6 +565,8 @@ const nl: Record<string, string> = {
   noteNth: "Notitie {n}",
   noteNew: "Nieuwe notitie",
   xlsKeepsOlePictures: "Dit .xls-bestand bevat {n} ingesloten object(en): bij opslaan blijft van elk alleen de afbeelding bewaard.",
+  noCellsSheet: "Dit blad heeft geen cellen om te bewerken.",
+  arrayPart: "U kunt een deel van een matrix niet wijzigen.",
 };
 
 export default nl;

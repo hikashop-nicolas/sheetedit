@@ -565,6 +565,8 @@ const he: Record<string, string> = {
   noteNth: "הערה {n}",
   noteNew: "הערה חדשה",
   xlsKeepsOlePictures: "קובץ ‎.xls זה מכיל {n} אובייקטים מוטבעים: בשמירה, מכל אחד נשמרת רק התמונה שלו.",
+  noCellsSheet: "בגיליון זה אין תאים לעריכה.",
+  arrayPart: "לא ניתן לשנות חלק ממערך.",
 };
 
 export default he;

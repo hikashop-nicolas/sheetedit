@@ -565,6 +565,8 @@ const nb: Record<string, string> = {
   noteNth: "Notat {n}",
   noteNew: "Nytt notat",
   xlsKeepsOlePictures: "Denne .xls-filen inneholder {n} innebygde objekter: når du lagrer, beholdes hvert av dem bare som bildet sitt.",
+  noCellsSheet: "Dette arket har ingen celler å redigere.",
+  arrayPart: "Du kan ikke endre en del av en matrise.",
 };
 
 export default nb;

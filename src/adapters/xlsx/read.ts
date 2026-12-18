@@ -396,6 +396,7 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
     if (structure || windows || password) wb.protection = { ...(structure ? { structure } : {}), ...(windows ? { windows } : {}), ...(password ? { password } : {}) };
   }
   const rels = new Map<string, string>();
+  const relTypes = new Map<string, string>();
   const relsFile = files["xl/_rels/workbook.xml.rels"];
   const relsDoc = relsFile ? parseXmlOpt(relsFile) : undefined;
   if (relsDoc) {
@@ -403,6 +404,7 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
       const id = r.getAttribute("Id");
       const target = r.getAttribute("Target");
       if (id && target) rels.set(id, target);
+      if (id) relTypes.set(id, r.getAttribute("Type") ?? "");
     }
   }
   const shared = readSharedStrings(files["xl/sharedStrings.xml"]);
@@ -438,6 +440,8 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
     const sheet: Sheet = { name, cells: new Map(), maxRow: 0, maxCol: 0, path };
     if (state === "hidden") sheet.visibility = "hidden";
     else if (state === "veryhidden") sheet.visibility = "veryHidden";
+    // A chart or dialog sheet, or a tab whose part is missing, has no cells a save could keep.
+    if (!wsFile || /\/(?:chartsheet|dialogsheet)$/.test((rid && relTypes.get(rid)) || "")) sheet.noCells = true;
     const index = n - 1;
     const load = (): void => {
       if (wsFile) loadXlsxSheetPart(sheet, wsFile, ctx);

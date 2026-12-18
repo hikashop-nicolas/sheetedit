@@ -565,6 +565,8 @@ const zhTW: Record<string, string> = {
   noteNth: "附註 {n}",
   noteNew: "新附註",
   xlsKeepsOlePictures: "此 .xls 包含 {n} 個內嵌物件：儲存時，每個物件僅保留其圖片。",
+  noCellsSheet: "此工作表沒有可編輯的儲存格。",
+  arrayPart: "無法變更陣列的一部分。",
 };
 
 export default zhTW;

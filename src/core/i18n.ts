@@ -588,6 +588,8 @@ const en: Dict = {
   noteNth: "Note {n}",
   noteNew: "New note",
   xlsKeepsOlePictures: "This .xls contains {n} embedded object(s): when you save, each one is kept as its picture only.",
+  noCellsSheet: "This sheet has no cells to edit.",
+  arrayPart: "You can't change part of an array.",
 };
 
 const fr: Dict = {
@@ -1157,6 +1159,8 @@ const fr: Dict = {
   noteNth: "Note {n}",
   noteNew: "Nouvelle note",
   xlsKeepsOlePictures: "Ce fichier .xls contient {n} objet(s) incorporé(s) : à l'enregistrement, chacun n'est conservé que sous forme d'image.",
+  noCellsSheet: "Cette feuille n'a pas de cellules à modifier.",
+  arrayPart: "Impossible de modifier une partie d'une matrice.",
 };
 
 const ja: Dict = {
@@ -1726,6 +1730,8 @@ const ja: Dict = {
   noteNth: "メモ {n}",
   noteNew: "新しいメモ",
   xlsKeepsOlePictures: "この .xls には埋め込みオブジェクトが {n} 個あります。保存すると、それぞれ画像としてのみ保持されます。",
+  noCellsSheet: "このシートには編集できるセルがありません。",
+  arrayPart: "配列の一部を変更することはできません。",
 };
 
 const es: Dict = {
@@ -2295,6 +2301,8 @@ const es: Dict = {
   noteNth: "Nota {n}",
   noteNew: "Nueva nota",
   xlsKeepsOlePictures: "Este .xls contiene {n} objeto(s) incrustado(s): al guardar, cada uno se conserva solo como su imagen.",
+  noCellsSheet: "Esta hoja no tiene celdas que editar.",
+  arrayPart: "No se puede cambiar parte de una matriz.",
 };
 
 const de: Dict = {
@@ -2864,6 +2872,8 @@ const de: Dict = {
   noteNth: "Notiz {n}",
   noteNew: "Neue Notiz",
   xlsKeepsOlePictures: "Diese .xls enthält {n} eingebettete(s) Objekt(e): Beim Speichern bleibt von jedem nur sein Bild erhalten.",
+  noCellsSheet: "Dieses Blatt hat keine Zellen zum Bearbeiten.",
+  arrayPart: "Teile einer Matrix können nicht geändert werden.",
 };
 
 const pt: Dict = {
@@ -3433,6 +3443,8 @@ const pt: Dict = {
   noteNth: "Nota {n}",
   noteNew: "Nova nota",
   xlsKeepsOlePictures: "Este .xls contém {n} objeto(s) incorporado(s): ao salvar, cada um é mantido apenas como sua imagem.",
+  noCellsSheet: "Esta folha não tem células para editar.",
+  arrayPart: "Não é possível alterar parte de uma matriz.",
 };
 
 const ru: Dict = {
@@ -4002,6 +4014,8 @@ const ru: Dict = {
   noteNth: "Заметка {n}",
   noteNew: "Новая заметка",
   xlsKeepsOlePictures: "Этот .xls содержит внедрённые объекты ({n}): при сохранении от каждого остаётся только его изображение.",
+  noCellsSheet: "На этом листе нет ячеек для редактирования.",
+  arrayPart: "Нельзя изменить часть массива.",
 };
 
 const zh: Dict = {
@@ -4571,6 +4585,8 @@ const zh: Dict = {
   noteNth: "备注 {n}",
   noteNew: "新备注",
   xlsKeepsOlePictures: "此 .xls 包含 {n} 个嵌入对象：保存时，每个对象仅保留其图片。",
+  noCellsSheet: "此工作表没有可编辑的单元格。",
+  arrayPart: "无法更改数组的某一部分。",
 };
 
 const it: Dict = {
@@ -5140,6 +5156,8 @@ const it: Dict = {
   noteNth: "Nota {n}",
   noteNew: "Nuova nota",
   xlsKeepsOlePictures: "Questo .xls contiene {n} oggetto/i incorporato/i: al salvataggio, di ciascuno viene mantenuta solo l'immagine.",
+  noCellsSheet: "Questo foglio non ha celle da modificare.",
+  arrayPart: "Impossibile modificare parte di una matrice.",
 };
 
 const pl: Dict = {
@@ -5709,6 +5727,8 @@ const pl: Dict = {
   noteNth: "Notatka {n}",
   noteNew: "Nowa notatka",
   xlsKeepsOlePictures: "Ten plik .xls zawiera osadzone obiekty ({n}): przy zapisie z każdego zostaje tylko jego obraz.",
+  noCellsSheet: "Ten arkusz nie ma komórek do edycji.",
+  arrayPart: "Nie można zmienić części tablicy.",
 };
 
 const ko: Dict = {
@@ -6278,6 +6298,8 @@ const ko: Dict = {
   noteNth: "메모 {n}",
   noteNew: "새 메모",
   xlsKeepsOlePictures: "이 .xls에는 포함된 개체가 {n}개 있습니다. 저장하면 각 개체는 그림으로만 유지됩니다.",
+  noCellsSheet: "이 시트에는 편집할 셀이 없습니다.",
+  arrayPart: "배열의 일부를 변경할 수 없습니다.",
 };
 
 const tr: Dict = {
@@ -6847,6 +6869,8 @@ const tr: Dict = {
   noteNth: "Not {n}",
   noteNew: "Yeni not",
   xlsKeepsOlePictures: "Bu .xls dosyasında {n} gömülü nesne var: kaydettiğinizde her biri yalnızca resmi olarak korunur.",
+  noCellsSheet: "Bu sayfada düzenlenecek hücre yok.",
+  arrayPart: "Bir dizinin bir bölümünü değiştiremezsiniz.",
 };
 
 const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, he, ar, fa, "zh-TW": zhTW };

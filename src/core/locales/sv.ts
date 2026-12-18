@@ -565,6 +565,8 @@ const sv: Record<string, string> = {
   noteNth: "Anteckning {n}",
   noteNew: "Ny anteckning",
   xlsKeepsOlePictures: "Den här .xls-filen innehåller {n} inbäddade objekt: när du sparar behålls vart och ett bara som sin bild.",
+  noCellsSheet: "Det här bladet har inga celler att redigera.",
+  arrayPart: "Det går inte att ändra en del av en matris.",
 };
 
 export default sv;

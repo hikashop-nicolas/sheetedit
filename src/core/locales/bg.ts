@@ -565,6 +565,8 @@ const bg: Record<string, string> = {
   noteNth: "Бележка {n}",
   noteNew: "Нова бележка",
   xlsKeepsOlePictures: "Този .xls съдържа вградени обекти ({n}): при записване от всеки се запазва само картината му.",
+  noCellsSheet: "Този лист няма клетки за редактиране.",
+  arrayPart: "Не можете да промените част от масив.",
 };
 
 export default bg;

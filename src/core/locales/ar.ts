@@ -565,6 +565,8 @@ const ar: Record<string, string> = {
   noteNth: "ملاحظة {n}",
   noteNew: "ملاحظة جديدة",
   xlsKeepsOlePictures: "يحتوي ملف ‎.xls هذا على {n} من الكائنات المضمّنة: عند الحفظ، يُحفظ كل منها كصورته فقط.",
+  noCellsSheet: "لا تحتوي هذه الورقة على خلايا لتحريرها.",
+  arrayPart: "لا يمكن تغيير جزء من صفيف.",
 };
 
 export default ar;

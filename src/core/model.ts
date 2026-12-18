@@ -323,6 +323,9 @@ export interface Sheet {
   chartSheet?: boolean;
   /** An Excel 5 dialog sheet (xls WSBOOL fDialog): its frame and controls are drawing objects. */
   dialogSheet?: boolean;
+  /** No cells a save could keep: an xlsx chart or dialog sheet, an .xlsb sheet kept as it is,
+      or a tab whose part is missing. The grid is shown read-only. */
+  noCells?: boolean;
   cells: Map<string, Cell>;
   maxRow: number; // 1-based extent of used cells (0 = empty)
   maxCol: number;

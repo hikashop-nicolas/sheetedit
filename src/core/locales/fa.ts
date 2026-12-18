@@ -565,6 +565,8 @@ const fa: Record<string, string> = {
   noteNth: "یادداشت {n}",
   noteNew: "یادداشت جدید",
   xlsKeepsOlePictures: "این فایل ‎.xls شامل {n} شیء جاسازی‌شده است: هنگام ذخیره، از هرکدام فقط تصویرش نگه داشته می‌شود.",
+  noCellsSheet: "این برگه خانه‌ای برای ویرایش ندارد.",
+  arrayPart: "نمی‌توان بخشی از یک آرایه را تغییر داد.",
 };
 
 export default fa;

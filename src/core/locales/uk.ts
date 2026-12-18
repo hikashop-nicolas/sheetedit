@@ -565,6 +565,8 @@ const uk: Record<string, string> = {
   noteNth: "Примітка {n}",
   noteNew: "Нова примітка",
   xlsKeepsOlePictures: "Цей .xls містить вбудовані об'єкти ({n}): під час збереження від кожного залишається лише його зображення.",
+  noCellsSheet: "На цьому аркуші немає клітинок для редагування.",
+  arrayPart: "Не можна змінити частину масиву.",
 };
 
 export default uk;

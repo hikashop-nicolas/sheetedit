@@ -565,6 +565,8 @@ const hr: Record<string, string> = {
   noteNth: "Bilješka {n}",
   noteNew: "Nova bilješka",
   xlsKeepsOlePictures: "Ova .xls datoteka sadrži ugrađene objekte ({n}): pri spremanju od svakog ostaje samo njegova slika.",
+  noCellsSheet: "Ovaj list nema ćelija za uređivanje.",
+  arrayPart: "Ne možete promijeniti dio polja.",
 };
 
 export default hr;

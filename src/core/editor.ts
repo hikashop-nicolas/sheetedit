@@ -26,7 +26,7 @@ import { applyLineOp, syncXlsxMerges, type LineOp } from "./structure";
 import { columnFilterValues, filterHiddenRows, sortedPositions, sortRange } from "./range-ops";
 import { addSheet, renameSheet, deleteSheet, moveSheet, setSheetVisibility, sheetsEditable, visibleSheetCount } from "./sheet-ops";
 import { SHEETEDIT_CSS } from "./ui/styles.generated";
-import { SHEET_LOCK_DEFAULTS, canEditCell, canEditRange, hasPassword, isBlocked, isProtected, isStructureLocked, type SheetLock, type SheetProtection } from "./protection";
+import { SHEET_LOCK_DEFAULTS, canEditRange, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, splitsArray, type SheetLock, type SheetProtection } from "./protection";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, PAPER_SIZES, toggleBreak, type PrintSetup } from "./print";
 import { BUILTIN_THEMES, setWorkbookTheme } from "./theme";
 import { buildPrintJob, type PrintJob } from "./print-render";
@@ -549,12 +549,18 @@ export function createSheetEditor(
     return ok;
   };
   const sheetAt = () => wb.sheets[active];
+  /** Why cells of this rectangle cannot change: a sheet with no cells, a locked cell, part of an array. */
+  const editRefusal = (sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }): string | null =>
+    isGridless(sheet) ? "noCellsSheet" : !canEditRange(sheet, g) ? "protectedCell" : splitsArray(sheet, g) ? "arrayPart" : null;
   /** Cell edits: allowed unless the sheet is protected and the target cell is locked. */
-  const allowCellEdit = (r: number, c: number): boolean => allow(canEditCell(sheetAt(), r, c), "protectedCell");
-  const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }): boolean =>
-    allow(canEditRange(sheetAt(), g), "protectedCell");
+  const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }): boolean => {
+    const why = editRefusal(sheetAt(), g);
+    return why ? allow(false, why) : true;
+  };
+  const allowCellEdit = (r: number, c: number): boolean => allowRangeEdit({ r1: r, c1: c, r2: r, c2: c });
   /** Non-cell actions gated by one of the sheet's per-action flags. */
-  const allowAction = (flag: SheetLock, message = "protectedSheet"): boolean => allow(!isBlocked(sheetAt(), flag), message);
+  const allowAction = (flag: SheetLock, message = "protectedSheet"): boolean =>
+    allow(!isBlocked(sheetAt(), flag), isGridless(sheetAt()) ? "noCellsSheet" : message);
 
   // --- formula bar + range picking state -------------------------------------
   let activeCell: { r: number; c: number } | null = null;
@@ -949,8 +955,12 @@ export function createSheetEditor(
       }
     }
     // The fill only writes outside the source range, so gate exactly the cells it would touch.
-    if (positions.some((p2) => !canEditCell(sheet, p2.r, p2.c))) {
-      showNotice(t("protectedCell"));
+    // The filled cells form one rectangle beside the source.
+    const box = { r1: Infinity, c1: Infinity, r2: 0, c2: 0 };
+    for (const p2 of positions) { box.r1 = Math.min(box.r1, p2.r); box.c1 = Math.min(box.c1, p2.c); box.r2 = Math.max(box.r2, p2.r); box.c2 = Math.max(box.c2, p2.c); }
+    const refusal = positions.length ? editRefusal(sheet, box) : null;
+    if (refusal) {
+      showNotice(t(refusal));
       return;
     }
     recordCells(positions.map((p2) => ({ r: p2.r, c: p2.c })), () => {
@@ -5069,6 +5079,7 @@ export function createSheetEditor(
       if (cell?.kind === "n") td.classList.add("num");
       markPrintEdges(td, sheet, r, c);
       const sheetProtected = isProtected(sheet);
+      const sheetGridless = isGridless(sheet);
       const input = document.createElement("input");
       input.type = "text";
       input.value = shownOf(cell);
@@ -5080,6 +5091,9 @@ export function createSheetEditor(
         input.readOnly = true;
         td.classList.add("locked");
         input.title = t("protectedCell");
+      } else if (sheetGridless) {
+        input.readOnly = true;
+        input.title = t("noCellsSheet");
       }
       if (cell?.calcFailed) {
         td.classList.add("sheetedit-calcerr");

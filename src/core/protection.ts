@@ -1,4 +1,4 @@
-import { getCell, type Sheet, type Workbook } from "./model";
+import { getCell, parseA1Ref, type Sheet, type Workbook } from "./model";
 
 // ---------------------------------------------------------------------------
 // Sheet / workbook protection
@@ -68,8 +68,13 @@ export interface WorkbookProtection {
   password?: ProtectionPassword;
 }
 
+/** A sheet with no cells of its own to edit (a chart, dialog or kept sheet): read-only throughout. */
+export const isGridless = (sheet: Sheet | undefined): boolean => !!(sheet?.chartSheet || sheet?.dialogSheet || sheet?.noCells);
+
 /** Whether `flag`'s action is blocked right now: only while the sheet is actually protected. */
 export function isBlocked(sheet: Sheet | undefined, flag: SheetLock): boolean {
+  // Everything that changes cells or lines; selecting and the sheet's drawings stay free.
+  if (isGridless(sheet) && !/^(?:select|objects$|scenarios$)/.test(flag)) return true;
   const prot = sheet?.protection;
   if (!prot?.sheet) return false;
   return prot.locks?.[flag] ?? SHEET_LOCK_DEFAULTS[flag];
@@ -89,12 +94,14 @@ export function isCellLocked(sheet: Sheet, row: number, col: number): boolean {
 
 /** Whether a cell's content may be changed right now. */
 export function canEditCell(sheet: Sheet | undefined, row: number, col: number): boolean {
+  if (isGridless(sheet)) return false;
   if (!sheet || !isProtected(sheet)) return true;
   return !isCellLocked(sheet, row, col);
 }
 
 /** Whether every cell in a rectangle may be changed (1-based, inclusive). */
 export function canEditRange(sheet: Sheet | undefined, range: { r1: number; c1: number; r2: number; c2: number }): boolean {
+  if (isGridless(sheet)) return false;
   if (!sheet || !isProtected(sheet)) return true;
   // A blank cell inherits the sheet default (locked), so scan the rectangle rather than the
   // sparse cell map: an unlocked *range* is what makes a protected sheet usable.
@@ -111,3 +118,22 @@ export const hasPassword = (p: { password?: ProtectionPassword } | undefined): b
   const pw = p?.password;
   return !!(pw?.legacy || pw?.hash);
 };
+
+/**
+ * Whether an edit of this rectangle would change part of a multi-cell array formula, which
+ * Excel refuses: the next recalc would put the array's own values back over the edit.
+ */
+export function splitsArray(sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }): boolean {
+  if (!sheet) return false;
+  for (const cell of sheet.cells.values()) {
+    const ref = cell.arrayRef;
+    if (!ref || !ref.includes(":")) continue;
+    const [a, b] = ref.split(":");
+    const p = parseA1Ref(a!.replace(/\$/g, "")), q = parseA1Ref(b!.replace(/\$/g, ""));
+    if (!p || !q || (p.row === q.row && p.col === q.col)) continue;
+    const overlaps = g.r1 <= q.row && g.r2 >= p.row && g.c1 <= q.col && g.c2 >= p.col;
+    const covers = g.r1 <= p.row && g.r2 >= q.row && g.c1 <= p.col && g.c2 >= q.col;
+    if (overlaps && !covers) return true;
+  }
+  return false;
+}

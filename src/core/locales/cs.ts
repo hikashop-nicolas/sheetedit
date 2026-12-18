@@ -565,6 +565,8 @@ const cs: Record<string, string> = {
   noteNth: "Poznámka {n}",
   noteNew: "Nová poznámka",
   xlsKeepsOlePictures: "Tento soubor .xls obsahuje vložené objekty ({n}): při uložení se z každého zachová jen jeho obrázek.",
+  noCellsSheet: "Tento list nemá žádné buňky k úpravě.",
+  arrayPart: "Část matice nelze změnit.",
 };
 
 export default cs;

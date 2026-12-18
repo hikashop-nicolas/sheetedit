@@ -565,6 +565,8 @@ const sk: Record<string, string> = {
   noteNth: "Poznámka {n}",
   noteNew: "Nová poznámka",
   xlsKeepsOlePictures: "Tento súbor .xls obsahuje vložené objekty ({n}): pri uložení sa z každého zachová len jeho obrázok.",
+  noCellsSheet: "Tento hárok nemá žiadne bunky na úpravu.",
+  arrayPart: "Časť poľa nemožno zmeniť.",
 };
 
 export default sk;

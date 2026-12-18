@@ -200,6 +200,7 @@ export function setCellInput(sheet: Sheet, row: number, col: number, raw: string
   if (cell.formula != null) cell.fDirty = true;
   cell.formula = undefined;
   cell.odfFormula = undefined;
+  cell.arrayRef = undefined; // a cleared array anchor no longer spans its old range
   cell.edited = true;
   // The new content replaces any per-run rich text / furigana the old string carried.
   cell.richRuns = undefined;

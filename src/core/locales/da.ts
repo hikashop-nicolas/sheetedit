@@ -565,6 +565,8 @@ const da: Record<string, string> = {
   noteNth: "Note {n}",
   noteNew: "Ny note",
   xlsKeepsOlePictures: "Denne .xls-fil indeholder {n} indlejrede objekter: når du gemmer, bevares hvert kun som sit billede.",
+  noCellsSheet: "Dette ark har ingen celler, der kan redigeres.",
+  arrayPart: "Du kan ikke ændre en del af en matrix.",
 };
 
 export default da;
