@@ -53,9 +53,9 @@ const isFunctionName = (n: string): boolean => (knownFns ??= new Set(Object.keys
   functions: { ...bondFunctions(), ...statFunctions(), ...miscFunctions(), ...odfOnlyFunctions(), ...dynamicArrayFunctions(), ...extraFunctions(), ...financialFunctions(), ...lambdaFunctions().functions },
 })).functions))).has(n);
 
-/** AND(,TRUE): the grammar drops a leading empty argument, which in these functions is FALSE. */
+/** AND(,TRUE): the grammar drops a leading empty argument, which in these functions is FALSE; TREND(,x) is #VALUE!. */
 function leadingEmptyFalse(f: string): string {
-  return f.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(/(?<![\w.])(AND|OR|XOR|IF)\(\s*,/gi, "$1(FALSE,"))).join("");
+  return f.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(/(?<![\w.])(AND|OR|XOR|IF)\(\s*,/gi, "$1(FALSE,").replace(/(?<![\w.])((?:_xlfn\.)?(?:TREND|GROWTH|LINEST|LOGEST))\(\s*,/gi, "$1(#VALUE!,"))).join("");
 }
 
 function intersectResult(grid: unknown[][], f: string, row: number, col: number): unknown {
@@ -914,7 +914,8 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       if (String(res) === "#NAME?" && node.cell.calcFailed !== "circular") node.cell.calcFailed = "name";
       continue;
     }
-    if (implicitArr && Array.isArray(res)) res = intersectResult(res as unknown[][], withNameTargets(preparedF, node.sheet.name), node.cell.row, node.cell.col);
+    // A computed array (TREND, MMULT...) shows its first value in a legacy cell; only a range is intersected.
+    if (implicitArr && Array.isArray(res)) res = SPILL_FN_RE.test(preparedF) ? ((res as unknown[][])[0]?.[0] ?? 0) : intersectResult(res as unknown[][], withNameTargets(preparedF, node.sheet.name), node.cell.row, node.cell.col);
     // Dynamic-array spill: a plain formula returning a multi-cell 2D array (UNIQUE/SORT/FILTER/
     // SEQUENCE/TRANSPOSE, a range ref, etc.) spills instead of collapsing to its top-left cell.
     if (!node.cell.arrayRef && Array.isArray(res)) {

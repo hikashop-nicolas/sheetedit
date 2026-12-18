@@ -221,6 +221,7 @@ function linest(yArg: unknown, xArg: unknown, cArg: unknown, sArg: unknown, log:
 }
 
 function trend(yArg: unknown, xArg: unknown, newArg: unknown, cArg: unknown, log: boolean): unknown {
+  if (omitted(yArg)) return VALUE;
   const konst = boolArg(cArg, true);
   if (typeof konst !== "boolean") return konst;
   const d = regressionData(yArg, xArg);

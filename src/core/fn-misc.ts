@@ -324,8 +324,9 @@ function FILTERXML(xml: unknown, xpath: unknown): unknown {
 /** Database criteria: plain text matches cells that begin with it, as Excel's criteria ranges do. */
 function dbMatch(value: unknown, crit: unknown): boolean {
   if (typeof crit === "string") {
-    const t = crit.trim();
-    if (t !== "" && !/^(<>|>=|<=|=|>|<)/.test(t) && !Number.isFinite(Number(t)) && !/^(TRUE|FALSE)$/i.test(t)) return matchCriteria(value, t + "*");
+    // Not trimmed: " " only selects text that begins with a space.
+    const t = /^\s+$/.test(crit) ? crit : crit.trim();
+    if (t !== "" && !/^(<>|>=|<=|=|>|<)/.test(t) && !(t.trim() !== "" && Number.isFinite(Number(t))) && !/^(TRUE|FALSE)$/i.test(t)) return matchCriteria(value, t + "*");
   }
   return matchCriteria(value, crit);
 }
@@ -343,12 +344,15 @@ function dbSelect(database: unknown, field: unknown, criteria: unknown, fieldOpt
     else col = heads.indexOf(strOf(f).trim().toLowerCase());
     if (col < 0 || col >= heads.length) return FE.VALUE;
   }
+  if (cr[0]!.some(isErr)) return FE.VALUE;
   const cHeads = cr[0]!.map((h) => heads.indexOf(strOf(h).trim().toLowerCase()));
   const conds = cr.slice(1);
   const out: unknown[] = [];
   for (const rec of db.slice(1)) {
     const hit = !conds.length || conds.some((row) => row.every((c, j) => {
-      if (c == null || c === "") return true;
+      // A blank criterion selects all; an empty string or an error selects nothing, as in Excel.
+      if (c == null) return true;
+      if (c === "" || isErr(c)) return false;
       const k = cHeads[j]!;
       return k >= 0 && dbMatch(rec[k] ?? null, c);
     }));
@@ -362,7 +366,11 @@ function dbAgg(kind: string, fieldOptional = false): Fn {
     const vals = dbSelect(database, field, criteria, fieldOptional);
     if (!Array.isArray(vals)) return vals;
     if (kind === "COUNTA") return vals.filter((v) => v != null && v !== "").length;
-    if (kind === "GET") return vals.length === 0 ? FE.VALUE : vals.length > 1 ? FE.NUM : vals[0] ?? 0;
+    if (kind === "GET") {
+      // An empty result is #VALUE!, as is a choice between empty results only.
+      const full = vals.filter((v) => v != null && v !== "");
+      return full.length === 0 ? FE.VALUE : vals.length > 1 ? FE.NUM : full[0];
+    }
     const firstErr = vals.find(isErr);
     if (firstErr && kind !== "COUNT") return firstErr;
     if (kind === "COUNT" && fieldOptional && vals.every((v) => v === true)) return vals.length;

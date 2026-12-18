@@ -154,6 +154,26 @@ describe("database functions", () => {
   });
 });
 
+describe("DGET and TREND on Apache POI's Excel answers", () => {
+  const DB = "Index,Value\na,x\nb,\nc,\" \"\nIndex,Value\nb,\" \"\nIndex,Value\nb,\n";
+  it("selects nothing with a space criterion or an empty result", () => {
+    expect(ev('DGET(A1:B4,"Index",A5:B6)', DB)).toBe("#VALUE!");
+    expect(ev('DGET(A1:B4,"Value",A7:A8)', DB)).toBe("#VALUE!");
+    expect(ev('DGET(A1:B4,"Index",A7:A8)', DB)).toBe("b");
+  });
+  it("answers TREND with no known y values with #VALUE!", () => {
+    expect(ev("TREND(,A1:A3)", "1\n2\n3\n")).toBe("#VALUE!");
+  });
+  it("shows the first value of a computed array in a legacy cell, not the one on its row", () => {
+    const wb = readCsv("1,2\n2,4\n3,6\n4,8\n");
+    const s = wb.sheets[0]!;
+    s.cells.set("3:5", { row: 3, col: 5, value: "", kind: "blank", formula: "TREND(B1:B4,A1:A4,A1:A4)", implicit: true } as never);
+    s.maxCol = Math.max(s.maxCol, 5);
+    recalc(wb);
+    expect(Number(getCell(s, 3, 5)?.value)).toBeCloseTo(2, 9);
+  });
+});
+
 describe("service functions", () => {
   it("return the error Excel shows without their server", () => {
     expect(ev('WEBSERVICE("http://example.com")')).toBe("#VALUE!");
