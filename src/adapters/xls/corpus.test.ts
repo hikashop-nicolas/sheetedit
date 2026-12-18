@@ -19,8 +19,8 @@ const dir = process.env.XLS_CORPUS ?? "";
 const loDir = process.env.XLS_LO ?? "";
 const files = dir && existsSync(dir) ? readdirSync(dir).filter((f) => /\.xls$/i.test(f)).sort() : [];
 const only = process.env.XLS_ONLY;
-// jsdom parses large XML very slowly; bigger books skip the model round trip in this harness.
-const MAX_XML = Number(process.env.XLS_MAX_XML ?? 1_500_000);
+// XLS_MAX_XML caps the size of book whose model round trip runs, for a quick pass; none by default.
+const MAX_XML = Number(process.env.XLS_MAX_XML ?? Infinity);
 
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -161,7 +161,7 @@ describe.skipIf(!files.length)("xls corpus", () => {
         Object.assign(entry, drawingCounts(book));
         if (loDir) Object.assign(entry, compareSheets(book, f.replace(/\.xls$/i, "")));
         if (process.env.XLS_WRITE) {
-          const xml = Object.values(xlsBookToXlsx(book)).reduce((n, b) => n + b.length, 0);
+          const xml = Number.isFinite(MAX_XML) ? Object.values(xlsBookToXlsx(book)).reduce((n, b) => n + b.length, 0) : 0;
           if (xml > MAX_XML) entry.rt = "skipped (large)";
           else {
             try {
