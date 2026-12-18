@@ -43,7 +43,6 @@ const hr: Record<string, string> = {
   xlsbKeepsSheets: "Ovi se listovi zadržavaju kakvi jesu, ali promjene koje ovdje napravite u njima ne spremaju se: {names}.",
   xlsbFormulasAsValues: "Formule ({n}) u ovoj .xlsb datoteci nije moguće pročitati: prikazuju posljednji rezultat, a u listu koji uređujete spremaju se kao vrijednosti.",
   xlsChartCombo: "Grafikon kombinira vrste grafikona koje .xls ne može spojiti: ti se nizovi spremaju kao glavna vrsta grafikona.",
-  xlsChartErrorBars: "Prilagođene vrijednosti trake pogreške ne mogu se pohraniti u .xls: te se trake pogreške izostavljaju pri spremanju.",
   xlsNoticeClose: "Odbaci",
   linkOpen: "Otvori poveznicu",
   chartInsert: "Umetni grafikon",

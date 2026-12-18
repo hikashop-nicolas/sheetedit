@@ -43,7 +43,6 @@ const cs: Record<string, string> = {
   xlsbKeepsSheets: "Tyto listy se zachovají beze změny, ale úpravy, které v nich zde provedete, se neuloží: {names}.",
   xlsbFormulasAsValues: "Vzorce ({n}) v tomto souboru .xlsb nelze přečíst: zobrazují poslední výsledek a v upraveném listu se uloží jako hodnoty.",
   xlsChartCombo: "Graf kombinuje typy grafů, které .xls nedokáže spojit: tyto řady se uloží jako hlavní typ grafu.",
-  xlsChartErrorBars: "Vlastní hodnoty chybových úseček nelze uložit do .xls: tyto chybové úsečky budou při uložení vynechány.",
   xlsNoticeClose: "Zavřít",
   linkOpen: "Otevřít odkaz",
   chartInsert: "Vložit graf",

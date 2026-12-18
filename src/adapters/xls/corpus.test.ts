@@ -117,9 +117,13 @@ function sig(book: XlsBook): string {
 
 /** Charts (kind, series formulas, title), shapes (type, text) and the macro storage, per sheet. */
 function drawingSig(book: XlsBook): string {
-  const chart = (c: XlsChart): string => [c.model.kind, c.autoTitle || c.model.autoTitle ? "auto" : c.model.title ?? "", c.model.series.length, ...c.model.series.map((s) => `${s.values.ref ?? s.values.cache?.length}|${s.xValues?.ref ?? ""}`), c.model.categories?.ref ?? ""].join(",");
+  // Error bars (custom ones with their ranges) and the objects drawn on the chart count too.
+  const bars = (s: XlsChart["model"]["series"][number]): string => { const e = s.errorBars; return e ? `|${e.valueType}:${e.direction ?? ""}:${e.plusRef ?? e.plus?.length ?? ""}:${e.minusRef ?? e.minus?.length ?? ""}` : ""; };
+  const objs = (c: XlsChart): string => (c.model.xls?.objects?.recs ?? []).map((r) => ("txo" in r ? "t:" + r.txo.text : r.type === 0x5d ? "o" : "")).filter(Boolean).join("+");
+  const chart = (c: XlsChart): string => [c.model.kind, c.autoTitle || c.model.autoTitle ? "auto" : c.model.title ?? "", c.model.series.length, ...c.model.series.map((s) => `${s.values.ref ?? s.values.cache?.length}|${s.xValues?.ref ?? ""}${bars(s)}`), c.model.categories?.ref ?? "", objs(c)].join(",");
+  const controls = (s: XlsBook["sheets"][number]): string => (s.controls ?? []).map((c) => [c.obj.ot, c.obj.link ?? "", c.obj.range ?? "", c.obj.macro ?? "", c.obj.checked ?? "", c.txo?.text ?? ""].join("|")).join(",");
   const shapes = (nodes: DrawNode[], txt: string[]): string[] => nodes.flatMap((n) => (n.kids ? ["group", ...shapes(n.kids, txt)] : [String(n.spt) + (n.txo != null && txt[n.txo] ? ":" + txt[n.txo] : "")]));
-  const lines = book.sheets.map((s) => `${s.name}:${s.chartSheet ? "sheet[" + chart(s.chartSheet) + "]" : ""}${s.chartObjs.map((c) => "[" + chart(c.chart) + "]").join("")}/${shapes(s.drawing?.nodes ?? [], (s.drawing?.txos ?? []).map((t) => t.text)).join(",")}`);
+  const lines = book.sheets.map((s) => `${s.name}:${s.chartSheet ? "sheet[" + chart(s.chartSheet) + "]" : ""}${s.chartObjs.map((c) => "[" + chart(c.chart) + "]").join("")}/${shapes(s.drawing?.nodes ?? [], (s.drawing?.txos ?? []).map((t) => t.text)).join(",")}/${controls(s)}`);
   const vba = (book.vba ?? []).map((e) => `${e.name}:${e.data.length}`).sort().join(";");
   return lines.join("\n") + "\nvba:" + vba;
 }

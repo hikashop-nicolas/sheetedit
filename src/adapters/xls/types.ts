@@ -89,6 +89,20 @@ export interface XlsDrawing {
   txos: XlsTxo[];
 }
 
+/** A text run's font by value, so it maps onto the new FONT table on save. */
+export interface XlsRunFont { height: number; italic: boolean; strike: boolean; weight: number; underline: number; escapement: number; color?: string; name: string }
+
+/** A chart's own drawing layer (its OBJECTS block): the records in order, kept for the write-back. */
+export interface XlsChartObjects {
+  recs: (
+    | { type: number; data: Uint8Array; conts: Uint8Array[] }
+    | { type: 0x5d; data: Uint8Array; conts: Uint8Array[]; macro?: string }
+    | { type: 0x1b6; txo: { text: string; runs: { ich: number; font?: XlsRunFont }[]; grbit: number; rot: number }; extra: Uint8Array[] }
+  )[];
+  /** The pictures its shapes show, by their BLIP index in the file. */
+  blips: Map<number, Blip>;
+}
+
 /** A form or ActiveX control's OBJ record: its subrecords as read, and what they say. */
 export interface XlsCtlObj {
   ot: number;
@@ -164,7 +178,7 @@ export interface XlsSheet {
   summaryBelow?: boolean;
   summaryRight?: boolean;
   charts: number;
-  /** Drawing objects placed on this sheet's charts, which are not kept. */
+  /** Drawing objects placed on this sheet's charts that are not kept. */
   chartDrawings: number;
   shapes: number;
   /** Form controls that are not kept (inside a group, or from a BIFF5 file). */
@@ -179,6 +193,8 @@ export interface XlsSheet {
   drawing?: XlsDrawing;
   controls?: XlsControl[];
   chartObjs: { anchor?: Anchor; chart: XlsChart }[];
+  /** A dialog sheet (WSBOOL fDialog): its dialog frame and controls are drawing objects. */
+  dialog?: boolean;
   /** A chart sheet: its one chart fills the sheet. */
   chartSheet?: XlsChart;
 }

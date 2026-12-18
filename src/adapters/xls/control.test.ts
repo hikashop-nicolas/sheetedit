@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SheetControl, Workbook } from "../../core/model";
-import { readWorkbook } from "../../core/workbook";
+import { readWorkbook, writeWorkbook } from "../../core/workbook";
 import { capabilitiesOf } from "../../core/capabilities";
 import { createXlsxControl } from "../xlsx/control-create";
 import { readCfbStreams } from "./cfb";
@@ -69,6 +69,22 @@ describe("xls form controls", () => {
     expect(back[8]!.label).toBe("Size");
     expect(back[0]!.anchor).toMatchObject({ fromCol: 6, fromRow: 1, toCol: 8, toRow: 2 });
     expect(xlsSaveWarnings(readWorkbook(bytes)).map((w) => w.key)).not.toContain("xlsDropsControls");
+  });
+
+  it("writes the form controls of a workbook read from .xlsx", () => {
+    const wb = readWorkbook(new Uint8Array(readFileSync(join(__dirname, "../../../cypress/fixtures/sample.xlsx"))));
+    const sheet = wb.sheets[0]!;
+    Object.assign(createXlsxControl(wb, sheet, { kind: "checkbox", label: "Paid", linkedCell: "$H$1", at: at(1, 6) })!, { checked: true, dirty: true });
+    createXlsxControl(wb, sheet, { kind: "dropdown", linkedCell: "$H$3", sourceRange: "$A$2:$A$3", at: at(5, 6) });
+    createXlsxControl(wb, sheet, { kind: "button", label: "Run", at: at(9, 6) });
+    // Through an .xlsx save and open first, so the controls come from xlsx parts.
+    const fromXlsx = readWorkbook(writeWorkbook(wb));
+    expect(fromXlsx.sheets[0]!.controls).toHaveLength(3);
+    const back = readWorkbook(writeXls(fromXlsx)).sheets[0]!.controls!;
+    expect(back.map((c) => c.kind)).toEqual(["checkbox", "dropdown", "button"]);
+    expect(back[0]).toMatchObject({ label: "Paid", linkedCell: "$H$1", checked: true });
+    expect(back[1]).toMatchObject({ linkedCell: "$H$3", sourceRange: "$A$2:$A$3" });
+    expect(back[2]!.label).toBe("Run");
   });
 
   it("writes back what the user changed and keeps the rest as read", () => {

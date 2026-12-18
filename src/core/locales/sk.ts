@@ -43,7 +43,6 @@ const sk: Record<string, string> = {
   xlsbKeepsSheets: "Tieto hárky sa zachovajú bez zmeny, ale úpravy, ktoré v nich tu urobíte, sa neuložia: {names}.",
   xlsbFormulasAsValues: "Vzorce ({n}) v tomto súbore .xlsb sa nepodarilo prečítať: zobrazujú posledný výsledok a v upravenom hárku sa uložia ako hodnoty.",
   xlsChartCombo: "Graf kombinuje typy grafov, ktoré súbor .xls nedokáže spojiť: tieto rady sa uložia ako hlavný typ grafu.",
-  xlsChartErrorBars: "Vlastné hodnoty chybových úsečiek nemožno uložiť do súboru .xls: tieto chybové úsečky sa pri uložení vynechajú.",
   xlsNoticeClose: "Zavrieť",
   linkOpen: "Otvoriť odkaz",
   chartInsert: "Vložiť graf",

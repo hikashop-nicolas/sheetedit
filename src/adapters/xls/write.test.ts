@@ -97,6 +97,13 @@ describe("xls write", () => {
       .toEqual([...b.cells.values()].filter((c) => c.value !== "" || c.formula).map((c) => `${c.row}:${c.col}=${c.value}|${c.formula ?? ""}`).sort());
   });
 
+  it("keeps a dialog sheet a dialog sheet", () => {
+    const wb = readWorkbook(fixture());
+    wb.sheets[0]!.dialogSheet = true;
+    const back = readWorkbook(writeWorkbook(wb));
+    expect(back.sheets.map((s) => !!s.dialogSheet)).toEqual(wb.sheets.map((_, i) => i === 0));
+  });
+
   it("splits a large shared string table across CONTINUE records", () => {
     const wb = readWorkbook(fixture());
     const s = wb.sheets[0]!;

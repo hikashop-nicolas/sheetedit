@@ -5,6 +5,7 @@ Binary files used by the tests, kept here because they cannot be built from sour
 | File | Source | Licence |
 |---|---|---|
 | `compound.xls` | Produced locally by LibreOffice from `demo/c-outline.xlsx` | Ours |
+| `grouped-chart.xls` | Produced locally by LibreOffice from `cypress/fixtures/chart.xlsx`, its chart grouped with a text box | Ours |
 | `macros-cp950.xlsm` | Apache POI test data, `test-data/spreadsheet/45431.xlsm` | Apache-2.0 |
 | `macros-cp1252.xlsm` | Apache POI test data, `test-data/spreadsheet/61495-test.xlsm` | Apache-2.0 |
 

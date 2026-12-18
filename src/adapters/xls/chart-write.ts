@@ -42,7 +42,7 @@ const kindOf = (k: ChartKind | undefined, base: ChartKind): ChartKind => k ?? ba
 interface Grp { kind: ChartKind; secondary: boolean; icrt: number; series: number[] }
 
 /** The chart substream for `m`. `sheet` makes it a chart sheet's (with its own WINDOW2). */
-export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: number; h: number }, opts: { sheet?: boolean; codeName?: string } = {}): Uint8Array {
+export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: number; h: number }, opts: { sheet?: boolean; codeName?: string; objects?: Uint8Array } = {}): Uint8Array {
   const rs = new RecStream();
   const rec = (type: number, b?: Bytes): void => { rs.rec(type, b); };
   const begin = (): void => rec(0x1033);
@@ -84,6 +84,7 @@ export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: n
   rec(0x0033, body().u16(3));
   const fbiAt = rs.len;
   rec(0x0012, body().u16(0));
+  if (opts.objects) rs.bytes(opts.objects); // the chart's own drawing objects, before UNITS
   rec(0x1001, body().u16(0));
   const chartBody = body().u32(0).u32(0);
   fixed(chartBody, size.w); fixed(chartBody, size.h);
@@ -116,20 +117,22 @@ export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: n
     end();
     if (s.trendline) auxSeries.push({ parent: i, kind: "trend", s });
     if (s.errorBars) {
-      if (s.errorBars.valueType === "cust") env.warn("xlsChartCustomErrorBars");
-      else {
-        const dir = s.errorBars.direction ?? "both";
-        if (dir !== "minus") auxSeries.push({ parent: i, kind: "err", s, dir: "plus" });
-        if (dir !== "plus") auxSeries.push({ parent: i, kind: "err", s, dir: "minus" });
-      }
+      const e = s.errorBars, dir = e.direction ?? "both";
+      const cust = e.valueType === "cust";
+      if (dir !== "minus" && (!cust || e.plus || e.plusRef)) auxSeries.push({ parent: i, kind: "err", s, dir: "plus" });
+      if (dir !== "plus" && (!cust || e.minus || e.minusRef)) auxSeries.push({ parent: i, kind: "err", s, dir: "minus" });
     }
   });
   // Trendlines and error bars: series of their own, tied to their parent.
   auxSeries.forEach((a, k) => {
     const idx = series.length + k;
-    rec(0x1003, body().u16(1).u16(1).u16(0).u16(0).u16(1).u16(0));
+    const cv = custOf(a);
+    rec(0x1003, body().u16(1).u16(1).u16(0).u16(cv ? cv.n : 0).u16(1).u16(0));
     begin();
-    for (let id = 0; id < 4; id++) rec(0x1051, body().u8(id).u8(1).u16(0).u16(0).u16(0));
+    for (let id = 0; id < 4; id++) {
+      if (id === 1 && cv?.ref) brai(1, cv.ref);
+      else rec(0x1051, body().u8(id).u8(1).u16(0).u16(0).u16(0));
+    }
     rec(0x1006, body().u16(0xffff).u16(idx).u16(idx).u16(0));
     begin();
     const color = a.kind === "trend" ? a.s.trendline!.color : undefined;
@@ -149,8 +152,8 @@ export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: n
       rec(0x104b, b);
     } else {
       const e = a.s.errorBars!;
-      const src = e.valueType === "percentage" ? 1 : e.valueType === "stdDev" ? 3 : e.valueType === "stdErr" ? 5 : 2;
-      rec(0x105b, body().u8(a.dir === "plus" ? 3 : 4).u8(src).u8(e.noEndCap ? 0 : 1).u8(1).f64(e.value ?? (src === 1 ? 5 : 1)).u16(0));
+      const src = e.valueType === "percentage" ? 1 : e.valueType === "stdDev" ? 3 : e.valueType === "stdErr" ? 5 : e.valueType === "cust" ? 4 : 2;
+      rec(0x105b, body().u8(a.dir === "plus" ? 3 : 4).u8(src).u8(e.noEndCap ? 0 : 1).u8(1).f64(cv ? 0 : e.value ?? (src === 1 ? 5 : 1)).u16(cv ? cv.n : 0));
     }
     end();
   });
@@ -417,6 +420,15 @@ export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: n
     end();
   }
 
+  /** A custom error bar's values: its range (if it compiles) and the list cached in SERIESDATA. */
+  function custOf(a: (typeof auxSeries)[number]): { ref?: string; vals?: (number | null)[]; n: number } | undefined {
+    const e = a.kind === "err" ? a.s.errorBars : undefined;
+    if (e?.valueType !== "cust") return undefined;
+    const vals = a.dir === "plus" ? e.plus : e.minus, ref = a.dir === "plus" ? e.plusRef : e.minusRef;
+    const usable = ref && env.ref(ref) ? ref : undefined;
+    return { ref: usable, vals, n: (usable ? refCount(usable) : 0) || vals?.length || 0 };
+  }
+
   function seriesData(): void {
     // SIINDEX 2 (categories), 1 (values), 3 (bubble sizes), each with the cached points of
     // series that have no reference to read them from.
@@ -431,6 +443,7 @@ export function writeChartStream(m: ChartModel, env: ChartWriteEnv, size: { w: n
         const src = k === 1 ? literal(s.values) : k === 2 ? literal(isXY(seriesGroup[i]!.kind) ? s.xValues : m.categories) : literal(s.sizes);
         src?.forEach((v, p) => cell(p, i, v));
       });
+      if (k === 1) auxSeries.forEach((a, j) => { const cv = custOf(a); if (cv) cv.vals?.forEach((v, p) => cell(p, series.length + j, v)); });
     }
   }
 }

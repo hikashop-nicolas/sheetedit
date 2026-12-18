@@ -43,7 +43,6 @@ const da: Record<string, string> = {
   xlsbKeepsSheets: "Disse ark bevares, som de er, men ændringer, du foretager i dem her, gemmes ikke: {names}.",
   xlsbFormulasAsValues: "{n} formel/formler i denne .xlsb kunne ikke læses: de viser deres seneste resultat og gemmes som værdier i et ark, du redigerer.",
   xlsChartCombo: "Et diagram blander diagramtyper, som en .xls ikke kan kombinere: de dataserier gemmes som diagrammets hovedtype.",
-  xlsChartErrorBars: "Brugerdefinerede fejlindikatorværdier kan ikke gemmes i en .xls: de fejlindikatorer udelades, når du gemmer.",
   xlsNoticeClose: "Luk",
   linkOpen: "Åbn link",
   chartInsert: "Indsæt diagram",

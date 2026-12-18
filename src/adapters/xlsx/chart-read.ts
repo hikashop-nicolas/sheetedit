@@ -102,7 +102,13 @@ function readErrorBars(ser: Element): ChartErrorBars | undefined {
     const cacheEl = el ? (kid(el, "numLit") ?? (kid(el, "numRef") ? kid(kid(el, "numRef"), "numCache") : undefined)) : undefined;
     return cacheEl ? ptsOf(cacheEl).map((x) => (typeof x === "number" ? x : x == null ? null : Number(x))) : undefined;
   };
-  if (valueType === "cust") { out.plus = side("plus"); out.minus = side("minus"); }
+  if (valueType === "cust") {
+    out.plus = side("plus"); out.minus = side("minus");
+    const ref = (name: string): string | undefined => textOf(kid(kid(kid(eb, name), "numRef"), "f")).trim() || undefined;
+    const pr = ref("plus"), mr = ref("minus");
+    if (pr) out.plusRef = pr;
+    if (mr) out.minusRef = mr;
+  }
   return out;
 }
 

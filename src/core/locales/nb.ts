@@ -43,7 +43,6 @@ const nb: Record<string, string> = {
   xlsbKeepsSheets: "Disse arkene beholdes som de er, men endringer du gjør i dem her, lagres ikke: {names}.",
   xlsbFormulasAsValues: "{n} formel/formler i denne .xlsb-filen kunne ikke leses: de viser sitt siste resultat og lagres som verdier i et ark du redigerer.",
   xlsChartCombo: "Et diagram blander diagramtyper som en .xls-fil ikke kan kombinere: disse seriene lagres som diagrammets hovedtype.",
-  xlsChartErrorBars: "Egendefinerte verdier for feilstolper kan ikke lagres i en .xls-fil: disse feilstolpene utelates når du lagrer.",
   xlsNoticeClose: "Lukk",
   linkOpen: "Åpne lenke",
   chartInsert: "Sett inn diagram",

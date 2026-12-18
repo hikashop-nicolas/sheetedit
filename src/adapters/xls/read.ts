@@ -6,12 +6,12 @@ import { type BiffRecord, Cursor, readRichString, readString, readStringNoCch, r
 import { isCfb, readCfbStorage, readCfbStreams } from "./cfb";
 import { type BlockCipher, cryptStream, rc4CryptoApi, rc4Standard, xorKeyAndArray } from "./crypto";
 import { type Blip, type DrawNode, readBlipStore, readDrawingTree, readSheetShapes } from "./escher";
-import { type ChartEnv, chartRecords, readChart } from "./chart-read";
+import { type ChartEnv, chartRecords, readChart, type XlsChart } from "./chart-read";
 import { icvCss } from "./palette";
 import { decodeFormula, ERRORS, type FormulaContext } from "./formula-read";
 import { DEFAULT_PALETTE } from "./palette";
-import type { XlsBook, XlsCell, XlsCf, XlsCtlObj, XlsFont, XlsName, XlsRange, XlsSheet, XlsSupbook, XlsTxo, XlsXf } from "./types";
-import { readCtlObj } from "./control";
+import type { XlsBook, XlsCell, XlsCf, XlsChartObjects, XlsCtlObj, XlsFont, XlsName, XlsRange, XlsRunFont, XlsSheet, XlsSupbook, XlsTxo, XlsXf } from "./types";
+import { groupedAnchor, readCtlObj } from "./control";
 
 export interface XlsReadOptions {
   /** The password for an encrypted workbook. */
@@ -269,7 +269,7 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
           const sh = newSheet(b.name, b.state);
           sh.boundIndex = bi;
           sh.chartSheet = chart;
-          sh.chartDrawings = recs.filter((r) => r.type === 0x005d).length;
+          if (!keepChartObjects(chart, recs, book, blips, ctxBase)) sh.chartDrawings = recs.filter((r) => r.type === 0x005d).length;
           const cn = recs.find((r) => r.type === 0x01ba);
           if (cn) try { sh.codeName = readString(new Cursor(cn, book.codepage), 8, 2); } catch { /* no code name */ }
           book.sheets.push(sh);
@@ -728,7 +728,7 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
         case 0x0099: sh.stdWidth = c.u16(); break;
         case 0x0225: c.u16(); sh.defRowHeight = c.u16() & 0x7fff; break;
         case 0x0025: sh.defRowHeight = c.u16() & 0x7fff; break;
-        case 0x0081: { const f = c.u16(); sh.summaryBelow = !!(f & 0x40); sh.summaryRight = !!(f & 0x80); sh.print.fitToPage = !!(f & 0x100); break; }
+        case 0x0081: { const f = c.u16(); if (f & 0x10) sh.dialog = true; sh.summaryBelow = !!(f & 0x40); sh.summaryRight = !!(f & 0x80); sh.print.fitToPage = !!(f & 0x100); break; }
         case 0x00e5: { const n = c.u16(); for (let i = 0; i < n && c.left >= 8; i++) sh.merges.push(range8(c)); break; }
         case 0x01b8: { const l = readHyperlink(c); if (l) sh.links.push(l); break; }
         case 0x0800: { // HLINKTOOLTIP
@@ -918,8 +918,12 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
         }
         if (ot === 5) {
           const at = n.obj != null ? chartAt.get(n.obj) : undefined;
-          const ch = at != null ? readChart(chartRecords(stream, at), chartEnv(book, base)) : null;
-          if (ch && top) sh.chartObjs.push({ anchor: n.anchor, chart: ch });
+          const recs = at != null ? chartRecords(stream, at) : [];
+          const ch = at != null ? readChart(recs, chartEnv(book, base)) : null;
+          // A chart inside a group comes out of it, placed where the group put it.
+          const anchor = top ? n.anchor : n.child ? groupedAnchor(n, chain, sh) : undefined;
+          if (ch && anchor && keepChartObjects(ch, recs, book, blips, base)) sh.chartDrawings -= recs.filter((r) => r.type === 0x005d).length;
+          if (ch && anchor) sh.chartObjs.push({ anchor, chart: ch });
           else sh.charts++;
           return false;
         }
@@ -939,6 +943,54 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
     if (seen.has(i) || o.ot === 0x14 || o.ot === 0x19 || (o.ot === 8 && !o.ctl)) return;
     if (o.ot === 5) sh.charts++; else if (o.ctl || FORM_CONTROLS.has(o.ot)) sh.ctlDropped = (sh.ctlDropped ?? 0) + 1; else sh.shapes++;
   });
+}
+
+/** Keep a chart's own drawing objects on its model; false when it has none or they cannot be read. */
+function keepChartObjects(chart: XlsChart, recs: BiffRecord[], book: XlsBook, blips: (Blip | undefined)[], base: Omit<FormulaContext, "row" | "col">): boolean {
+  try {
+    return readChartObjects(chart, recs, book, blips, base);
+  } catch {
+    return false; // damaged: the objects are left out, the chart is not
+  }
+}
+
+function readChartObjects(chart: XlsChart, recs: BiffRecord[], book: XlsBook, blips: (Blip | undefined)[], base: Omit<FormulaContext, "row" | "col">): boolean {
+  const out: XlsChartObjects = { recs: [], blips: new Map() };
+  let objs = 0;
+  for (const r of recs) {
+    if (r.type === 0x1001 || r.type === 0x1002) break; // UNITS / CHART end the OBJECTS block
+    if (r.type === 0x00ec || r.type === 0x00ed) out.recs.push({ type: r.type, data: r.data, conts: r.conts });
+    else if (r.type === 0x005d) {
+      objs++;
+      const m = objMacro(r.data);
+      const macro = m ? decodeFormula(m, undefined, { ...base, row: 0, col: 0 }) ?? undefined : undefined;
+      out.recs.push({ type: 0x5d, data: r.data, conts: r.conts, ...(macro ? { macro } : {}) });
+    } else if (r.type === 0x01b6) {
+      const txo = readTxo(r);
+      const font = (i: number): XlsRunFont | undefined => {
+        const f = book.fonts[i < 4 ? i : i - 1];
+        return f ? { height: f.height, italic: f.italic, strike: f.strike, weight: f.weight, underline: f.underline, escapement: f.escapement, color: icvCss(book.palette, f.color), name: f.name } : undefined;
+      };
+      out.recs.push({ type: 0x1b6, txo: { text: txo.text, runs: txo.runs.map((x) => ({ ich: x.ich, font: font(x.ifnt) })), grbit: txo.grbit, rot: txo.rot }, extra: r.conts.slice(txoConts(r)) });
+    }
+  }
+  if (!objs) return false;
+  // The pictures its shapes point at, by BLIP index.
+  const draw = concatAll(out.recs.flatMap((r) => ("data" in r ? (r.type === 0x5d ? r.conts : [r.data, ...r.conts]) : r.extra)));
+  for (const shape of readSheetShapes(draw)) if (shape.pib != null && blips[shape.pib]) out.blips.set(shape.pib, blips[shape.pib]!);
+  chart.model.xls = { objects: out };
+  return true;
+}
+
+/** An OBJ's ftMacro tokens, if it has one. */
+function objMacro(d: Uint8Array): Uint8Array | undefined {
+  for (let p = 0; p + 4 <= d.length;) {
+    const ft = d[p]! | (d[p + 1]! << 8), cb = d[p + 2]! | (d[p + 3]! << 8);
+    if (ft === 0 || ft === 0x13) return undefined;
+    if (ft === 0x04) { const cce = (d[p + 4]! | (d[p + 5]! << 8)) & 0x7fff; return cce ? d.subarray(p + 10, p + 10 + cce) : undefined; }
+    p += 4 + cb;
+  }
+  return undefined;
 }
 
 /** OBJ types no control reader covers (beyond those readCtlObj takes), still not kept. */

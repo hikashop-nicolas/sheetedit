@@ -293,6 +293,16 @@ export function readChart(recs: BiffRecord[], env: ChartEnv): XlsChart | null {
         if (sertm !== 3 && sertm !== 4) continue; // X error bars are not modelled
         const dir = sertm === 3 ? "plus" : "minus";
         const prev = s.errorBars;
+        if (ebsrc === 4) {
+          // Custom magnitudes: the error bar series' own values, a range or a literal list.
+          const vb = kidsOf(aux, 0x1051).map((b) => brai(b, env)).find((b) => b.id === 1);
+          const vals = (valCache[allSeries.indexOf(aux)] ?? []).map((v) => (typeof v === "number" ? v : null));
+          const e = prev?.valueType === "cust" ? prev : (s.errorBars = { valueType: "cust", noEndCap: !eb.data[2] || undefined });
+          e[dir] = vals;
+          if (vb?.formula) e[dir === "plus" ? "plusRef" : "minusRef"] = vb.formula;
+          e.direction = e.plus && e.minus ? "both" : dir;
+          continue;
+        }
         const valueType = (["", "percentage", "fixedVal", "stdDev", "cust", "stdErr"] as const)[ebsrc] || "fixedVal";
         if (prev && prev.valueType === valueType) prev.direction = "both";
         else s.errorBars = { direction: dir, valueType, value: f64(eb.data, 4), noEndCap: !eb.data[2] || undefined };

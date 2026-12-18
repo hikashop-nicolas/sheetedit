@@ -43,7 +43,6 @@ const sv: Record<string, string> = {
   xlsbKeepsSheets: "Dessa blad behålls som de är, men ändringar du gör i dem här sparas inte: {names}.",
   xlsbFormulasAsValues: "{n} formel/formler i denna .xlsb kunde inte läsas: de visar sitt senaste resultat och sparas som värden i ett blad du redigerar.",
   xlsChartCombo: "Ett diagram blandar diagramtyper som en .xls inte kan kombinera: de dataserierna sparas som diagrammets huvudtyp.",
-  xlsChartErrorBars: "Anpassade felstaplar kan inte lagras i en .xls: de felstaplarna utelämnas när du sparar.",
   xlsNoticeClose: "Stäng",
   linkOpen: "Öppna länk",
   chartInsert: "Infoga diagram",

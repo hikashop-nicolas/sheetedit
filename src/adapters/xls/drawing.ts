@@ -7,7 +7,7 @@ import { geomOf } from "../xlsx/shape-read";
 import type { Anchor, DrawNode } from "./escher";
 import { icvCss } from "./palette";
 import { xlsSheetPx } from "./to-xlsx";
-import type { XlsBook, XlsFont, XlsSheet, XlsTxo } from "./types";
+import type { XlsBook, XlsFont, XlsRunFont, XlsSheet, XlsTxo } from "./types";
 
 /** MSOSPT shape types and the DrawingML preset each one is. */
 export const SPT_PRESET: Record<number, string> = {
@@ -71,7 +71,7 @@ const LINE_ENDS = ["", "triangle", "stealth", "diamond", "oval", "arrow"];
 const DASHING = ["", "sysDash", "sysDot", "sysDashDot", "sysDashDotDot", "dot", "dash", "lgDash", "dashDot", "lgDashDot", "lgDashDotDot"];
 
 /** A font a shape's text uses, by value, so it can be added to the written FONT table. */
-export interface XlsRunFont { height: number; italic: boolean; strike: boolean; weight: number; underline: number; escapement: number; color?: string; name: string }
+export type { XlsRunFont } from "./types";
 
 /** The .xls-only details of a shape read from a file, for an exact write-back while it is untouched. */
 export interface XlsShapeExtra {
