@@ -558,13 +558,22 @@ and the writer rebuilds a BIFF8 compound file from the model on save.
   pie, scatter, bubble, radar, surface and stock (line with high-low lines), stacked and 100%, 3-D,
   with the series formulas and their cached values, titles, axis titles, bounds and number formats,
   legend position, series and point colours, markers, smoothing, exploded slices, data labels,
-  combined kinds, a secondary axis, trendlines and error bars. A chart edited or created in the
-  editor is rebuilt as a BIFF8 chart substream on save.
+  combined kinds, a secondary axis, trendlines and error bars (custom values included, from a range
+  or a list), and the shapes, text boxes and pictures drawn on a chart. A chart edited or created
+  in the editor is rebuilt as a BIFF8 chart substream on save. A chart that sits inside a drawing
+  group is read where the group places it and saved outside the group.
 - **Shapes and text boxes** (OfficeArt): the preset shapes, lines and arrows with their line ends,
   groups, solid and two-colour gradient fills, transparency, line colour, width and dash, rotation,
   flips, and text with its alignment and formatting runs. A shape left untouched is written back
   exactly as it was read; an edited or new one is built from the shape model. The shape gallery
   offers only the shapes OfficeArt has.
+- **Form controls**: buttons, check boxes, option buttons, list and drop-down boxes, spinners,
+  scroll bars, group boxes, labels and edit boxes, with their linked cell, input range, macro,
+  state and caption, edited like an `.xlsx`'s. An untouched control is written back as it was
+  read; a changed or new one is rebuilt from the control model, so controls read from an `.xlsx`
+  are written too. A control inside a drawing group comes out of the group, placed where it was.
+  ActiveX controls are kept with their persisted data in the `Ctls` stream. A dialog sheet stays
+  a dialog sheet.
 - **Macros**: the VBA project in the `_VBA_PROJECT_CUR` storage is read like an `.xlsm`'s
   `vbaProject.bin`, so its modules are listed, shown, run and edited the same way, and it is
   written back under `_VBA_PROJECT_CUR` with the OBPROJ and CODENAME records. An unedited project
@@ -574,7 +583,7 @@ and the writer rebuilds a BIFF8 compound file from the model on save.
   `requestPassword` option or a prompt of its own. Files protected with Excel's default
   `VelvetSweatshop` open without asking. Saving writes an unencrypted file.
 - **Not stored by BIFF8, so not offered while a `.xls` is open**: tables, slicers, sparklines,
-  pivots authoring, form controls, workbook themes, Power Query, colour scales, data bars, icon
+  pivots authoring, workbook themes, Power Query, colour scales, data bars, icon
   sets, the top / average / duplicate rule kinds, and the shapes OfficeArt has no preset for
   (heptagon, gear, cloud and the like). The grid stops at 65,536 rows and 256 columns, and colours
   are mapped onto the palette (free entries are reassigned before falling back to the nearest
@@ -583,9 +592,11 @@ and the writer rebuilds a BIFF8 compound file from the model on save.
   is saved as a rectangle, a chart mixing kinds a `.xls` chart cannot combine (a pie with a column,
   a scatter with a line) saves those series as the chart's main kind, gradients keep their first and
   last colours, and data label positions and text styles are kept where BIFF8 has them.
-- **Not kept on save**: form controls (buttons, check boxes, lists, spinners), custom error bar
-  values, drawings placed on a chart, the Excel 5 module and dialog sheets, and charts nested inside
-  a drawing group. The editor shows which of these the open file has, in a bar above the grid, and
+- **Not kept on save**: the drawing objects, embedded charts and form controls of an Excel 5/95
+  (BIFF5) file, whose pre-OfficeArt OBJ layout [MS-XLS] does not document, its chart sheets, and its
+  VB module sheets, which BIFF8 has no sheet type for (Excel 97 turns them into a VBA project from a
+  storage no public specification covers); also any chart or drawing object whose records cannot
+  be read. The editor shows which of these the open file has, in a bar above the grid, and
   `editor.saveWarnings()` returns the same sentences, plus the closest-form notes above for what
   was edited, for a host to confirm before saving.
 

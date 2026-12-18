@@ -44,7 +44,9 @@ function chartObjects(withPicture: boolean): XlsChartObjects {
   const fdg = rec(0x10 * 9, 0xf008, new Bytes().u32(withPicture ? 3 : 2).u32(0x1402));
   const head = cat(new Bytes().u16(0xf).u16(0xf002).u32(fdg.len + 8 + spgrLen), fdg, new Bytes().u16(0xf).u16(0xf003).u32(spgrLen), patriarch, boxC).out().slice();
   const obj = (ot: number, id: number): Uint8Array => new Bytes().u16(0x15).u16(0x12).u16(ot).u16(id).u16(0x6011).zeros(12).u32(0).out().slice();
-  const recs: XlsChartObjects["recs"] = [{ type: 0xec, data: head, conts: [] }, { type: 0x5d, data: obj(6, 1), conts: [] }, { type: 0xec, data: rec(0, 0xf00d, new Uint8Array(0)).out().slice(), conts: [] }];
+  // The text box runs a macro: a placeholder ftMacro the writer compiles from the name.
+  const withMacro = new Bytes().bytes(obj(6, 1).subarray(0, 22)).u16(4).u16(12).u16(5).u32(0).u8(0x23).u32(1).u8(0).u32(0).out().slice();
+  const recs: XlsChartObjects["recs"] = [{ type: 0xec, data: head, conts: [] }, { type: 0x5d, data: withMacro, conts: [], macro: "DoIt" }, { type: 0xec, data: rec(0, 0xf00d, new Uint8Array(0)).out().slice(), conts: [] }];
   const out: XlsChartObjects = { recs, blips: new Map() };
   if (picC) { out.recs.push({ type: 0xec, data: picC.out().slice(), conts: [] }, { type: 0x5d, data: obj(8, 2), conts: [] }); }
   return out;
@@ -137,6 +139,7 @@ describe("xls charts", () => {
     const txo = (c: ChartModel) => c.xls!.objects!.recs.flatMap((r) => ("txo" in r ? [r.txo] : []));
     expect(txo(b1!)).toEqual([{ text: "Peak", runs: [{ ich: 0, font }], grbit: 0x0212, rot: 0 }]);
     expect(txo(b2!).map((x) => x.text)).toEqual(["Low"]);
+    expect(b1!.xls!.objects!.recs.flatMap((r) => ("macro" in r && r.macro ? [r.macro] : []))).toEqual(["DoIt"]);
     expect([...b1!.xls!.objects!.blips.values()].map((b) => b.bytes)).toEqual([png]);
     // Every drawing (the sheet's, then each chart's) has its own id, listed in the drawing group.
     const dgs = drawingIds(bytes);

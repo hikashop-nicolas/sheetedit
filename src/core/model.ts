@@ -316,6 +316,8 @@ export interface Sheet {
   tabColor?: string;
   /** A chart sheet (xls): no cells of its own, its one chart (charts[0]) is the sheet. */
   chartSheet?: boolean;
+  /** An Excel 5 dialog sheet (xls WSBOOL fDialog): its frame and controls are drawing objects. */
+  dialogSheet?: boolean;
   cells: Map<string, Cell>;
   maxRow: number; // 1-based extent of used cells (0 = empty)
   maxCol: number;

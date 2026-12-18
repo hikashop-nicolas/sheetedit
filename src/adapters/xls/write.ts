@@ -361,7 +361,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     const colLevels = Math.max(0, ...(s.colOutline?.values() ?? []));
     rs.rec(0x0080, body().u16(rowLevels ? 12 * rowLevels + 17 : 0).u16(colLevels ? 12 * colLevels + 17 : 0).u16(rowLevels ? rowLevels + 1 : 0).u16(colLevels ? colLevels + 1 : 0));
     rs.rec(0x0225, body().u16(defRowTw !== 255 ? 1 : 0).u16(defRowTw));
-    rs.rec(0x0081, body().u16(0x0401 | (s.summaryBelow === false ? 0 : 0x40) | (s.summaryRight === false ? 0 : 0x80) | (p.fitToPage ? 0x100 : 0) | (rowLevels || colLevels ? 0x0c00 : 0)));
+    rs.rec(0x0081, body().u16(0x0401 | (s.dialogSheet ? 0x10 : 0) | (s.summaryBelow === false ? 0 : 0x40) | (s.summaryRight === false ? 0 : 0x80) | (p.fitToPage ? 0x100 : 0) | (rowLevels || colLevels ? 0x0c00 : 0)));
     const breaks = (type: number, list: number[] | undefined, max: number): void => {
       const l = (list ?? []).filter((b) => b > 1 && b <= max).slice(0, 1026);
       if (!l.length) return;

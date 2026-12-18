@@ -63,6 +63,7 @@ export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?:
       sheet.chartSheet = true;
       sheet.hideGridLines = true;
     }
+    if (s.dialog) sheet.dialogSheet = true;
     for (const c of s.chartObjs) { const m = xlsChartModel(c, s, `chart-${charts.length + 1}`); if (m) charts.push(m); }
     const autos = [s.chartSheet, ...s.chartObjs.filter((c) => c.anchor).map((c) => c.chart)].filter((c) => !!c);
     autos.forEach((c, k) => { const t = c.autoTitle && cellText(book, c.autoTitle); if (t && charts[k]) charts[k]!.title = charts[k]!.autoTitle = t; });

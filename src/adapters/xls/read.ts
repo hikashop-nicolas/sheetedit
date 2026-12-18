@@ -947,6 +947,14 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
 
 /** Keep a chart's own drawing objects on its model; false when it has none or they cannot be read. */
 function keepChartObjects(chart: XlsChart, recs: BiffRecord[], book: XlsBook, blips: (Blip | undefined)[], base: Omit<FormulaContext, "row" | "col">): boolean {
+  try {
+    return readChartObjects(chart, recs, book, blips, base);
+  } catch {
+    return false; // damaged: the objects are left out, the chart is not
+  }
+}
+
+function readChartObjects(chart: XlsChart, recs: BiffRecord[], book: XlsBook, blips: (Blip | undefined)[], base: Omit<FormulaContext, "row" | "col">): boolean {
   const out: XlsChartObjects = { recs: [], blips: new Map() };
   let objs = 0;
   for (const r of recs) {
@@ -969,11 +977,7 @@ function keepChartObjects(chart: XlsChart, recs: BiffRecord[], book: XlsBook, bl
   if (!objs) return false;
   // The pictures its shapes point at, by BLIP index.
   const draw = concatAll(out.recs.flatMap((r) => ("data" in r ? (r.type === 0x5d ? r.conts : [r.data, ...r.conts]) : r.extra)));
-  try {
-    for (const shape of readSheetShapes(draw)) if (shape.pib != null && blips[shape.pib]) out.blips.set(shape.pib, blips[shape.pib]!);
-  } catch {
-    return false;
-  }
+  for (const shape of readSheetShapes(draw)) if (shape.pib != null && blips[shape.pib]) out.blips.set(shape.pib, blips[shape.pib]!);
   chart.model.xls = { objects: out };
   return true;
 }
