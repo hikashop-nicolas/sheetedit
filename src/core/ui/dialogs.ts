@@ -6,7 +6,7 @@ import { regional } from "../regional";
 import { t } from "../i18n";
 import { newDrawingId } from "../sheet-ops";
 import { formDialog, type FormField } from "./form-dialog";
-import { setOdsComment, setOdsCondFormat, setOdsDataValidation, setOdsHyperlink, setOdsSparklineGroup } from "../../adapters/ods";
+import { setOdsComment, setOdsComments, setOdsCondFormat, setOdsDataValidation, setOdsHyperlink, setOdsSparklineGroup } from "../../adapters/ods";
 import { setXlsxComment, setXlsxCondFormat, setXlsxDataValidation, setXlsxHyperlink, setXlsxSparklineGroup } from "../../adapters/xlsx";
 import type { CfSpec } from "../../adapters/xlsx/write";
 
@@ -116,6 +116,8 @@ export function setupDialogs(ctx: DialogCtx): {
       if (type === "list") {
         const values = listFromLocal(String(v.values)); // "oui;non" in French, stored "oui,non"
         const range = String(v.range).trim();
+        // A rule kept as written is not removed by confirming the dialog untouched.
+        if (cur?.raw && !values.length && !range) return;
         spec = !values.length && !range ? null : { type: "list", values: range ? undefined : values, rangeRef: range || undefined, allowBlank };
       } else if (type === "custom") {
         const f = formulaIn(String(v.formula));
@@ -297,7 +299,21 @@ export function setupDialogs(ctx: DialogCtx): {
 
   const openNoteDialog = (): void => {
     const s = ctx.getSelRect(); const r = s.r1, c = s.c1; const sheet = sheetNow();
-    const cur = getCell(sheet, r, c)?.comments?.map((cm) => cm.text).join("\n") ?? "";
+    const notes = getCell(sheet, r, c)?.comments ?? [];
+    // An ODF cell can carry several annotations: each gets its own field, plus one to add another.
+    if (wb.kind === "ods" && notes.length) {
+      const fields: FormField[] = notes.map((cm, i) => ({
+        key: `n${i}`, type: "text" as const, value: cm.text,
+        label: t("noteNth", { n: i + 1 }) + (cm.author ? ` (${cm.author})` : ""),
+      }));
+      fields.push({ key: "add", type: "text", value: "", label: t("noteNew") });
+      dialog(t("noteEdit"), fields, (v) => {
+        setOdsComments(sheet, r, c, [...notes.map((_, i) => String(v[`n${i}`] ?? "")), String(v.add ?? "")]);
+        ctx.mark(); ctx.renderGrid();
+      });
+      return;
+    }
+    const cur = notes.map((cm) => cm.text).join("\n");
     dialog(t("noteEdit"), [{ key: "text", label: t("noteText"), type: "text", value: cur }], (v) => {
       const text = String(v.text).trim();
       if (wb.kind === "ods") setOdsComment(sheet, r, c, text || null);

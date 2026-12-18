@@ -125,25 +125,32 @@ function applyOdsValue(doc: Document, c: Element, cell: Cell): void {
   }
 }
 
-// Write the cell's notes back, preserving each existing annotation's position, creator and date.
-// A cell may legitimately carry several: the UI edits the first, and the others must ride along
-// untouched rather than be deleted, which is what removing every annotation past the first did.
+// Write the cell's notes back. Each note read from the file carries the position of its
+// <office:annotation> (src): an unchanged one keeps its element byte for byte, an edited one keeps
+// its element (position, creator, date) with new paragraphs, a new one gets a fresh element, and an
+// annotation no note points at any more is removed.
 function patchOdsAnnotations(doc: Document, c: Element, cell: Cell): void {
   const anns = Array.from(c.children).filter((x) => x.localName === "annotation");
-  const comments = cell.comments ?? [];
-  for (let i = 0; i < comments.length; i++) {
-    const cm = comments[i]!;
-    let ann = anns[i];
-    if (!ann) { ann = doc.createElementNS(ODS.office, "office:annotation"); c.insertBefore(ann, c.firstChild); }
-    else if (i > 0) continue; // untouched by the editor: leave its element exactly as it was
+  const textOf = (an: Element): string => Array.from(an.getElementsByTagName("text:p")).map((p) => p.textContent ?? "").join("\n").trim();
+  const ordered: Element[] = [];
+  for (const cm of cell.comments ?? []) {
+    let ann = cm.src != null ? anns[cm.src] : undefined;
+    if (ann && textOf(ann) === cm.text) { ordered.push(ann); continue; }
+    if (!ann) {
+      ann = doc.createElementNS(ODS.office, "office:annotation");
+      if (cm.author) { const cr = doc.createElementNS(ODS.dc, "dc:creator"); cr.textContent = cm.author; ann.appendChild(cr); }
+    }
     for (const p of Array.from(ann.children).filter((x) => x.localName === "p")) ann.removeChild(p);
-    if (cm.author && !ann.getElementsByTagName("dc:creator").length) { const cr = doc.createElementNS(ODS.dc, "dc:creator"); cr.textContent = cm.author; ann.appendChild(cr); }
     if (!ann.getElementsByTagName("dc:date").length) { const dt = doc.createElementNS(ODS.dc, "dc:date"); dt.textContent = new Date().toISOString().slice(0, 19); ann.appendChild(dt); }
     // One paragraph per line, which is how the reader joins them back.
     for (const line of cm.text.split("\n")) { const ap = doc.createElementNS(ODS.text, "text:p"); ap.textContent = line; ann.appendChild(ap); }
+    ordered.push(ann);
   }
-  // Only annotations with no note left behind them go.
-  for (let i = comments.length; i < anns.length; i++) c.removeChild(anns[i]!);
+  // Re-seat them where the annotation block was (annotations precede the cell's text).
+  let ref: Node | null = anns.length ? anns[anns.length - 1]!.nextSibling : c.firstChild;
+  while (ref && anns.includes(ref as Element)) ref = ref.nextSibling;
+  for (const a of anns) if (!ordered.includes(a)) c.removeChild(a);
+  for (const a of ordered) c.insertBefore(a, ref);
 }
 
 /** The text a cell element currently shows, joined the way the reader joins it. */
@@ -287,8 +294,24 @@ export function setOdsHyperlink(sheet: Sheet, r: number, c: number, link: Cell["
     thrown away with it. */
 export function setOdsComment(sheet: Sheet, r: number, c: number, text: string | null, author = "sheetedit"): void {
   const cell = ensureCell(sheet, r, c);
-  const rest = cell.comments?.slice(1) ?? [];
-  const next = text ? [{ author, text }, ...rest] : rest;
+  const [first, ...rest] = cell.comments ?? [];
+  const next = text ? [first ? { ...first, text } : { author, text }, ...rest] : rest;
+  cell.comments = next.length ? next : undefined;
+  cell.commentsDirty = true;
+}
+
+/** Set every note on a cell at once: `texts[i]` replaces note i (empty or null removes it) and
+    texts past the existing notes add new ones. An ODF cell may carry any number of annotations. */
+export function setOdsComments(sheet: Sheet, r: number, c: number, texts: (string | null)[], author = "sheetedit"): void {
+  const cell = ensureCell(sheet, r, c);
+  const cur = cell.comments ?? [];
+  const next: NonNullable<Cell["comments"]> = [];
+  texts.forEach((raw, i) => {
+    const text = raw?.trim();
+    if (!text) return;
+    const old = cur[i];
+    next.push(old ? { ...old, text } : { author, text });
+  });
   cell.comments = next.length ? next : undefined;
   cell.commentsDirty = true;
 }
@@ -308,7 +331,9 @@ function a1RangeToOdfAddr(ref: string): string {
     by round-trip): between/not-between use `is-(not-)between(a,b)` with a COMMA; the other operators
     use `fn()OP a` with NO spaces and `<>` for not-equal; the whole condition carries one `of:` prefix. */
 function odsDvCondition(spec: import("../../core/model").DvSpec): string {
-  const a = spec.formula1 ?? "", b = spec.formula2 ?? "", op = spec.operator ?? "between";
+  // Operands are held in A1 form; one already written in ODF brackets is kept as given.
+  const odf = (s: string): string => (s.includes("[") ? s : a1ToOdf(s).replace(/^of:=/, ""));
+  const a = odf(spec.formula1 ?? ""), b = odf(spec.formula2 ?? ""), op = spec.operator ?? "between";
   if (spec.type === "custom") return `of:is-true-formula(${a})`;
   const opExpr = (fn: string): string => {
     switch (op) {

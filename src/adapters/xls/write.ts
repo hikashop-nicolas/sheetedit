@@ -974,6 +974,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     for (const dv of s.validations ?? []) {
       const ranges = dv.ranges.filter((g) => g.r1 <= MAX_ROWS && g.c1 <= MAX_COLS);
       if (!ranges.length) continue;
+      if (dv.raw) { report.droppedRules++; continue; } // an ODF condition with no BIFF form
       const type = TYPES[dv.type ?? "list"] ?? 3;
       let f1: Uint8Array | null = null, f2: Uint8Array | null = null, strList = false;
       if (type === 3) {

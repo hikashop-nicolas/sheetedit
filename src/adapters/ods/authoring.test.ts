@@ -32,7 +32,7 @@ describe("ods hyperlink + comment authoring", () => {
       `<table:table-cell office:value-type="string"><office:annotation><dc:creator>Ada</dc:creator><text:p>look here</text:p></office:annotation><text:p>x</text:p></table:table-cell>`,
     ));
     expect(getCell(wb.sheets[0], 1, 1)?.link).toEqual({ href: "https://example.com" });
-    expect(getCell(wb.sheets[0], 1, 2)?.comments?.[0]).toEqual({ author: "Ada", text: "look here" });
+    expect(getCell(wb.sheets[0], 1, 2)?.comments?.[0]).toMatchObject({ author: "Ada", text: "look here" });
   });
 
   it("reads an internal link and normalises it to Sheet!A1", () => {
@@ -48,7 +48,7 @@ describe("ods hyperlink + comment authoring", () => {
     setOdsComment(wb.sheets[0], 1, 2, "please review", "Bob");
     const re = readWorkbook(writeWorkbook(wb));
     expect(getCell(re.sheets[0], 1, 1)?.link?.href).toBe("https://a.test");
-    expect(getCell(re.sheets[0], 1, 2)?.comments?.[0]).toEqual({ author: "Bob", text: "please review" });
+    expect(getCell(re.sheets[0], 1, 2)?.comments?.[0]).toMatchObject({ author: "Bob", text: "please review" });
   });
 
   it("reads an existing list content-validation", () => {
@@ -93,7 +93,11 @@ describe("ods hyperlink + comment authoring", () => {
     setOdsDataValidation(wb, wb.sheets[0], [{ r1: 1, c1: 1, r2: 3, c2: 1 }], { type: "custom", formula1: "[.A1]>0" });
     content = strFromU8(unzipSync(writeWorkbook(wb))["content.xml"]!);
     expect(content).toContain("of:is-true-formula([.A1]&gt;0)"); // > is XML-escaped in the attribute
-    expect(readWorkbook(writeWorkbook(wb)).sheets[0].validations?.[0]).toMatchObject({ type: "custom", formula1: "[.A1]>0" });
+    expect(readWorkbook(writeWorkbook(wb)).sheets[0].validations?.[0]).toMatchObject({ type: "custom", formula1: "A1>0" });
+    // Held in A1 form, so authoring from the dialog's A1 text writes ODF references.
+    wb = mk();
+    setOdsDataValidation(wb, wb.sheets[0], [{ r1: 1, c1: 1, r2: 3, c2: 1 }], { type: "decimal", operator: "greaterThan", formula1: "B1" });
+    expect(strFromU8(unzipSync(writeWorkbook(wb))["content.xml"]!)).toContain("cell-content()&gt;[.B1]");
   });
 
   it("editing a cell's value preserves its note position, formatting and validation", () => {
@@ -118,7 +122,7 @@ describe("ods hyperlink + comment authoring", () => {
     const re = readWorkbook(writeWorkbook(wb));
     expect(getCell(re.sheets[0], 1, 1)?.value).toBe("site");
     expect(getCell(re.sheets[0], 1, 1)?.link?.href).toBe("https://x.test"); // link untouched by note authoring
-    expect(getCell(re.sheets[0], 1, 1)?.comments?.[0]).toEqual({ author: "Bob", text: "review this" });
+    expect(getCell(re.sheets[0], 1, 1)?.comments?.[0]).toMatchObject({ author: "Bob", text: "review this" });
   });
 
   it("editing one note preserves a second annotation only when notes are untouched", () => {
@@ -147,7 +151,9 @@ describe("ods hyperlink + comment authoring", () => {
       "content.xml": strToU8(content),
       "META-INF/manifest.xml": strToU8(`<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/></manifest:manifest>`),
     }));
-    expect(wb.sheets[0].validations).toBeUndefined(); // a between-rule is not a dropdown
+    // An untyped between-rule is not a dropdown; it is kept as written and marked on the cell.
+    expect(wb.sheets[0].validations).toMatchObject([{ raw: "of:cell-content-is-between(1,10)" }]);
+    expect(wb.sheets[0].validations![0]!.type).toBeUndefined();
     setCellInput(wb.sheets[0], 1, 1, "7");
     const xml = contentOf(writeWorkbook(wb));
     expect(xml).toContain('office:value="7"'); // value edited

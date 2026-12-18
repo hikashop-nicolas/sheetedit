@@ -135,8 +135,17 @@ export function a1ToOdf(a1: string): string {
   return "of:=" + excelNamesToOdf(out + plain(a1.slice(at)));
 }
 
+/** A cell's own paragraphs: not those of its notes or of a frame (text box, object) it anchors. */
+export function odsCellParas(cell: Element): Element[] {
+  return Array.from(cell.getElementsByTagName("text:p")).filter((p) => {
+    for (let n = p.parentElement; n && n !== cell; n = n.parentElement)
+      if (n.localName === "annotation" || n.namespaceURI === "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0") return false;
+    return true;
+  });
+}
+
 export function odsCellText(cell: Element): string {
-  return Array.from(cell.getElementsByTagName("text:p"))
+  return odsCellParas(cell)
     .map((p) => p.textContent ?? "")
     .join("\n");
 }
@@ -178,18 +187,19 @@ export function odsLinkIsWholeCell(cell: Element): boolean {
   const anchors = Array.from(cell.getElementsByTagName("text:a"));
   if (anchors.length !== 1) return false;
   const anchored = anchors[0]!.textContent ?? "";
-  const whole = Array.from(cell.getElementsByTagName("text:p")).map((p) => p.textContent ?? "").join("\n");
+  const whole = odsCellParas(cell).map((p) => p.textContent ?? "").join("\n");
   return anchored.length > 0 && anchored === whole;
 }
 
 // Cell notes from ODF <office:annotation> (dc:creator + text:p lines), newest last.
 export function odsCellComments(cell: Element): Cell["comments"] {
   const out: NonNullable<Cell["comments"]> = [];
-  for (const an of Array.from(cell.getElementsByTagName("office:annotation"))) {
+  // Counted the way the writer walks them: the cell's own annotation children, in order.
+  Array.from(cell.children).filter((c) => c.localName === "annotation").forEach((an, src) => {
     const author = an.getElementsByTagName("dc:creator")[0]?.textContent?.trim() || undefined;
     const text = Array.from(an.getElementsByTagName("text:p")).map((p) => p.textContent ?? "").join("\n").trim();
-    if (text) out.push({ author, text });
-  }
+    if (text) out.push({ author, text, src });
+  });
   return out.length ? out : undefined;
 }
 
@@ -229,7 +239,7 @@ export function odsCellRich(cell: Element): { text: string; phonetic?: Phonetic[
       }
     }
   };
-  Array.from(cell.getElementsByTagName("text:p")).forEach((p, i) => {
+  odsCellParas(cell).forEach((p, i) => {
     if (i > 0) out.text += "\n";
     walk(p);
   });
