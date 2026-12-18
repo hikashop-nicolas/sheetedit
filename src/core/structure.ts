@@ -1,5 +1,6 @@
 import type { Cell, Sheet, Workbook } from "./model";
 import { colToLetters, key, lettersToCol, parseA1Ref, MAX_COL, MAX_ROW } from "./model";
+import { materializeRows } from "../adapters/xlsx/sheet-rows";
 
 // ---------------------------------------------------------------------------
 // Row / column insertion and deletion with reference rewriting.
@@ -462,6 +463,8 @@ function recomputeExtent(sheet: Sheet): void {
 export function applyLineOp(wb: Workbook, sheetIdx: number, op: LineOp, rewriteRefs = true): void {
   const sheet = wb.sheets[sheetIdx];
   if (!sheet || op.count < 1 || op.at < 1) return;
+  // The XML shift below walks every row, so rows still unparsed are parsed first, in place.
+  if (wb.kind === "xlsx") materializeRows(sheet, "all");
 
   if (rewriteRefs) {
     for (const s of wb.sheets) {

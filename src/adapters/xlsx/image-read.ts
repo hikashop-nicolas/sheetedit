@@ -20,7 +20,7 @@ function toDataUri(bytes: Uint8Array, path: string): string {
 
 /** Populate sheet.images from the worksheet's drawing + media parts. */
 export function readImages(sheet: Sheet, files: Record<string, Uint8Array>, path: string): void {
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const drawings = relMap(files, relsPath).byType.filter((r) => /drawing/i.test(r.type) && /drawings\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
   const out: import("../../core/model").SheetImage[] = [];
   for (const drawPath of drawings) {

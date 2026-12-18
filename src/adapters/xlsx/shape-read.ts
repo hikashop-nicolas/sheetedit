@@ -429,7 +429,7 @@ export function readShapes(
   theme: Record<string, string> = {},
   styleScheme?: ShapeStyleScheme,
 ): void {
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const drawings = relMap(files, relsPath).byType.filter((r) => /drawing/i.test(r.type) && /drawings\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
   const out: SheetShape[] = [];
   for (const drawPath of drawings) {

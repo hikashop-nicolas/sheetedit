@@ -34,15 +34,25 @@ function dropContext(args: unknown[]): unknown[] {
   return first && typeof first === "object" && (first.utils !== undefined || typeof first.retrieveRef === "function") ? args.slice(1) : args;
 }
 
+// A lookup tests one pattern against every row: compile it once, not once per row.
+const wildcardCache = new Map<string, RegExp>();
 /** Excel wildcard text match (* any run, ? any single char, ~ escapes them), case-insensitive. */
 export function wildcardMatch(value: string, pattern: string): boolean {
+  let re = wildcardCache.get(pattern);
+  if (!re) {
+    if (wildcardCache.size > 256) wildcardCache.clear();
+    wildcardCache.set(pattern, (re = wildcardRegExp(pattern)));
+  }
+  return re.test(value);
+}
+function wildcardRegExp(pattern: string): RegExp {
   let src = "";
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i]!;
     if (ch === "~" && i + 1 < pattern.length && "*?~".includes(pattern[i + 1]!)) src += "\\" + pattern[++i];
     else src += ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
-  return new RegExp("^" + src + "$", "is").test(value);
+  return new RegExp("^" + src + "$", "is");
 }
 
 /** Does a cell value satisfy an Excel criteria string (">1", "<>x", "ab*", 5)? */

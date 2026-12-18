@@ -123,7 +123,7 @@ function addRel(wb: Workbook, relsPath: string, type: string, target: string): s
 }
 
 const sheetRelsPath = (sheetPath: string): string =>
-  sheetPath.replace(/worksheets\/([^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  sheetPath.replace(/([^/]+)$/, "_rels/$1.rels");
 
 function tableXml(id: number, def: TableDef): string {
   const ref = rangeRef(def);

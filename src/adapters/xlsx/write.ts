@@ -1,5 +1,5 @@
 import type { Cell, DataValidation, DvSpec, Sheet, Workbook } from "../../core/model";
-import { colToLetters, ensureCell, firstByLocal, parseXmlOpt, removeByLocal, serializeXml } from "../../core/model";
+import { colToLetters, ensureCell, firstByLocal, parseXmlOpt, removeByLocal, serializeXml, serializeXmlText } from "../../core/model";
 import { colWidthToPx } from "./read";
 
 /** Text in Excel's escaped form: a literal "_xHHHH_" keeps its "_" as "_x005F_", and a carriage
@@ -10,6 +10,7 @@ export function encodeXstring(text: string): string {
     .replace(/[\x00-\x08\x0B\x0C\x0D\x0E-\x1F\uFFFE\uFFFF]/g, (ch) => `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
 }
 import { SS_MAIN, ensureXlsxCellEl } from "./shared";
+import { materializeRows, serializeSheet } from "./sheet-rows";
 import { writeXlsxCharts } from "./chart-write";
 import { writeXlsxImages } from "./image-write";
 import { writeXlsxShapes } from "./shape-write";
@@ -55,6 +56,7 @@ export function writeXlsxCell(sheet: Sheet, cell: Cell, plainFormula = false): v
   const doc = sheet.doc!;
   const ns = doc.documentElement.namespaceURI || SS_MAIN;
   const c = ensureXlsxCellEl(sheet, cell);
+  if (cell.style == null && c.hasAttribute("s")) c.removeAttribute("s"); // formats cleared in the model
   // When only the cached value changed, keep the original <f> untouched so
   // t="shared"/"array", @si and @ref survive. A formula edit (or a group
   // de-share) rewrites <f> as a plain formula instead.
@@ -221,6 +223,7 @@ export function setXlsxRowHeight(sheet: Sheet, row: number, px: number, auto = f
   if (!doc || !sd) return;
   const ns = doc.documentElement.namespaceURI || SS_MAIN;
   const pt = (px * 3) / 4;
+  materializeRows(sheet, [row]);
   let rowEl: Element | undefined = sd.children[row - 1]; // where a sheet without gaps has it
   if (rowEl?.getAttribute("r") !== String(row)) rowEl = undefined;
   for (const re of rowEl ? [] : Array.from(sd.children)) {
@@ -252,6 +255,7 @@ export function setXlsxRowHeight(sheet: Sheet, row: number, px: number, auto = f
 function ensureRowEl(sheet: Sheet, row: number): Element | undefined {
   const doc = sheet.doc, sd = sheet.sheetData;
   if (!doc || !sd) return undefined;
+  materializeRows(sheet, [row]);
   for (const re of Array.from(sd.children)) if (re.localName === "row" && Number(re.getAttribute("r") || "0") === row) return re;
   const rowEl = doc.createElementNS(doc.documentElement.namespaceURI || SS_MAIN, "row");
   rowEl.setAttribute("r", String(row));
@@ -591,7 +595,7 @@ export function setXlsxHyperlink(wb: Workbook, sheet: Sheet, r: number, c: numbe
 
 /** Add an external (TargetMode="External") relationship to the sheet's rels part, returning its id. */
 function addExternalRel(wb: Workbook, sheet: Sheet, target: string): string {
-  const relsPath = (sheet.path ?? "").replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = (sheet.path ?? "").replace(/([^/]+)$/, "_rels/$1.rels");
   let doc = wb.files[relsPath] ? parseXmlOpt(wb.files[relsPath]) : undefined;
   if (!doc) doc = parseXmlOpt(new TextEncoder().encode(`<Relationships xmlns="${REL_NS}"></Relationships>`))!;
   const ids = new Set(Array.from(doc.getElementsByTagName("Relationship")).map((r) => r.getAttribute("Id")));
@@ -650,7 +654,7 @@ function addContentType(wb: Workbook, opts: { override?: [string, string]; defau
 export function setXlsxComment(wb: Workbook, sheet: Sheet, r: number, c: number, text: string | null, author = "Author"): void {
   const cell = ensureCell(sheet, r, c);
   const ref = `${colToLetters(c)}${r}`;
-  const sheetRels = (sheet.path ?? "").replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const sheetRels = (sheet.path ?? "").replace(/([^/]+)$/, "_rels/$1.rels");
   // Find (or create) this sheet's comments part.
   let commentsPath: string | undefined;
   const relsDoc = wb.files[sheetRels] ? parseXmlOpt(wb.files[sheetRels]) : undefined;
@@ -793,6 +797,11 @@ export function writeXlsx(wb: Workbook): void {
     const dirtySi = new Set<string>();
     for (const cell of sheet.cells.values()) if (cell.sharedSi != null && cell.fDirty) dirtySi.add(cell.sharedSi);
     let touched = false;
+    // Parse the rows these cells sit in, in one go, before writing them.
+    const rows = new Set<number>();
+    for (const cell of sheet.cells.values())
+      if (!cell.el && (cell.edited || cell.recomputed || (cell.sharedSi != null && dirtySi.has(cell.sharedSi)))) rows.add(cell.row);
+    if (rows.size) materializeRows(sheet, rows);
     for (const cell of sheet.cells.values()) {
       const deshare = cell.sharedSi != null && dirtySi.has(cell.sharedSi);
       if (cell.edited || cell.recomputed || deshare) {
@@ -801,7 +810,7 @@ export function writeXlsx(wb: Workbook): void {
         touched = true;
       }
     }
-    if ((touched || sheet.layoutDirty) && sheet.path) wb.files[sheet.path] = serializeXml(sheet.doc);
+    if ((touched || sheet.layoutDirty) && sheet.path) wb.files[sheet.path] = serializeSheet(sheet, serializeXmlText);
   }
   if (wb.stylesDirty && wb.stylesDoc) wb.files["xl/styles.xml"] = serializeXml(wb.stylesDoc);
 }

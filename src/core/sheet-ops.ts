@@ -287,7 +287,7 @@ export function deleteSheet(wb: Workbook, index: number): void {
     }
     if (sheet.path) {
       delete wb.files[sheet.path];
-      delete wb.files[sheet.path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels")];
+      delete wb.files[sheet.path.replace(/([^/]+)$/, "_rels/$1.rels")];
       const ct = parseXmlOpt(wb.files["[Content_Types].xml"]);
       if (ct) {
         for (const o of Array.from(ct.getElementsByTagName("Override")))

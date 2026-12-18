@@ -46,7 +46,10 @@ export const looksLikeXls = (bytes: Uint8Array): boolean => isCfb(bytes) || isRa
 /** Read a .xls into a workbook the editor treats as xlsx, flagged with its BIFF origin. */
 export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?: boolean } = {}): Workbook {
   const book = readXlsBook(bytes, opts);
-  const files = xlsBookToXlsx(book);
+  // Chart titles that name a cell are read now: the conversion lets go of the book's cells.
+  const autoTitles = book.sheets.map((s) =>
+    [s.chartSheet, ...s.chartObjs.filter((c) => c.anchor).map((c) => c.chart)].filter((c) => !!c).map((c) => c.autoTitle && cellText(book, c.autoTitle)));
+  const files = xlsBookToXlsx(book, { releaseCells: true });
   // The VBA storage holds what an .xlsm's vbaProject.bin does, so it is read and edited as one.
   const vbaBin = book.vba ? writeCfbStreams(book.vba) : undefined;
   if (vbaBin) files["xl/vbaProject.bin"] = vbaBin;
@@ -66,8 +69,7 @@ export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?:
     }
     if (s.dialog) sheet.dialogSheet = true;
     for (const c of s.chartObjs) { const m = xlsChartModel(c, s, `chart-${charts.length + 1}`); if (m) charts.push(m); }
-    const autos = [s.chartSheet, ...s.chartObjs.filter((c) => c.anchor).map((c) => c.chart)].filter((c) => !!c);
-    autos.forEach((c, k) => { const t = c.autoTitle && cellText(book, c.autoTitle); if (t && charts[k]) charts[k]!.title = charts[k]!.autoTitle = t; });
+    autoTitles[i]!.forEach((t, k) => { if (t && charts[k]) charts[k]!.title = charts[k]!.autoTitle = t; });
     if (charts.length) sheet.charts = charts;
     const shapes = readXlsShapes(s, book);
     if (shapes.length) sheet.shapes = shapes;

@@ -1,4 +1,5 @@
-import { parseXmlOpt, serializeXml, type Sheet, type Workbook } from "../../core/model";
+import { parseXmlOpt, serializeXml, serializeXmlText, type Sheet, type Workbook } from "../../core/model";
+import { serializeSheet } from "./sheet-rows";
 import { pxToEmu, type ChartAxis, type ChartDataLabels, type ChartErrorBars, type ChartModel, type ChartSeries, type ChartTextStyle, type ChartTrendline } from "../../core/chart-model";
 import { resolveLabels, resolveNumbers, seriesName } from "../../core/chart-data";
 
@@ -277,7 +278,7 @@ const uniquePath = (wb: Workbook, dir: string, base: string, ext: string): { pat
 
 /** The drawing part for a sheet (its rels reference it), creating and wiring one if absent. */
 export function ensureSheetDrawing(wb: Workbook, sheet: Sheet): string {
-  const sheetRels = sheet.path!.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const sheetRels = sheet.path!.replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc = wb.files[sheetRels] ? parseXmlOpt(wb.files[sheetRels]) : undefined;
   const existing = relsDoc && Array.from(relsDoc.getElementsByTagName("Relationship")).find((r) => /drawing/i.test(r.getAttribute("Type") ?? "") && /drawings\//i.test(r.getAttribute("Target") ?? ""));
   if (existing) {
@@ -291,16 +292,23 @@ export function ensureSheetDrawing(wb: Workbook, sheet: Sheet): string {
   const rid = addRel(wb, sheetRels, `${R}/drawing`, `../drawings/drawing${n}.xml`);
   // Add <drawing r:id> to the worksheet XML. Ensure xmlns:r is declared on the root so the
   // attribute serializes as the conventional r:id (not a generated ns prefix).
-  const wsDoc = parseXmlOpt(wb.files[sheet.path!]);
+  // The sheet's live DOM when it has one, so the cells keep pointing into the document that is saved.
+  const live = sheet.doc;
+  const wsDoc = live ?? parseXmlOpt(wb.files[sheet.path!]);
   const SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-  if (wsDoc && !Array.from(wsDoc.getElementsByTagName("*")).some((e) => e.localName === "drawing")) {
+  if (wsDoc && !Array.from(wsDoc.documentElement.children).some((e) => e.localName === "drawing")) {
     if (!wsDoc.documentElement.getAttribute("xmlns:r")) wsDoc.documentElement.setAttribute("xmlns:r", R);
     const d = wsDoc.createElementNS(SS, "drawing");
     d.setAttribute("r:id", rid);
     wsDoc.documentElement.appendChild(d);
-    wb.files[sheet.path!] = serializeXml(wsDoc);
-    sheet.doc = wsDoc;
-    sheet.sheetData = wsDoc.getElementsByTagName("sheetData")[0] ?? sheet.sheetData;
+    if (live) {
+      sheet.layoutDirty = true;
+      wb.files[sheet.path!] = serializeSheet(sheet, serializeXmlText);
+    } else {
+      wb.files[sheet.path!] = serializeXml(wsDoc);
+      sheet.doc = wsDoc;
+      sheet.sheetData = wsDoc.getElementsByTagName("sheetData")[0] ?? sheet.sheetData;
+    }
   }
   return path;
 }

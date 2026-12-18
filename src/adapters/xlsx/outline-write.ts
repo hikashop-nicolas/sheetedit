@@ -1,4 +1,5 @@
 import { type Sheet, type Workbook } from "../../core/model";
+import { isRowDeferred, materializeRows } from "./sheet-rows";
 
 // Write outline (grouping) levels back into the worksheet: @outlineLevel / @collapsed / @hidden on
 // each <row>, and a <col> span per column level. Rows and columns outside any group have the
@@ -10,6 +11,7 @@ const SS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 function ensureRowEl(sheet: Sheet, row: number): Element | undefined {
   const doc = sheet.doc, sd = sheet.sheetData;
   if (!doc || !sd) return undefined;
+  materializeRows(sheet, [row]);
   for (const re of Array.from(sd.children)) if (re.localName === "row" && Number(re.getAttribute("r") || "0") === row) return re;
   const rowEl = doc.createElementNS(doc.documentElement.namespaceURI || SS_MAIN, "row");
   rowEl.setAttribute("r", String(row));
@@ -127,6 +129,7 @@ export function writeXlsxOutlines(wb: Workbook): void {
 function rowExists(sheet: Sheet, row: number): boolean {
   const sd = sheet.sheetData;
   if (!sd) return false;
+  if (isRowDeferred(sheet, row)) return true;
   for (const re of Array.from(sd.children)) if (re.localName === "row" && Number(re.getAttribute("r") || "0") === row) return true;
   return false;
 }

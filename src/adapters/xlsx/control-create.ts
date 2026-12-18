@@ -92,7 +92,7 @@ function findRel(wb: Workbook, relsPath: string, type: string): { id: string; ta
   return undefined;
 }
 
-const relsPathFor = (sheetPath: string): string => sheetPath.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+const relsPathFor = (sheetPath: string): string => sheetPath.replace(/([^/]+)$/, "_rels/$1.rels");
 const nextFreePath = (wb: Workbook, dir: string, base: string, ext: string): string => {
   let n = 1;
   while (wb.files[`${dir}/${base}${n}.${ext}`]) n++;

@@ -35,7 +35,7 @@ function sharedItemsOf(files: Record<string, Uint8Array>, cachePart: string | un
 /** The anchor of the graphicFrame whose sle:slicer extension names this slicer. */
 function slicerAnchors(files: Record<string, Uint8Array>, sheetPath: string): Map<string, import("../../core/chart-model").ChartAnchor> {
   const out = new Map<string, import("../../core/chart-model").ChartAnchor>();
-  const relsPath = sheetPath.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = sheetPath.replace(/([^/]+)$/, "_rels/$1.rels");
   const drawings = relMap(files, relsPath).byType.filter((r) => /drawing/i.test(r.type) && /drawings\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
   for (const dp of drawings) {
     const doc = files[dp] ? parseXmlOpt(files[dp]) : undefined;
@@ -108,7 +108,7 @@ export function readSlicers(wb: Workbook, files: Record<string, Uint8Array>): vo
 
   for (const sheet of wb.sheets) {
     if (!sheet.path) continue;
-    const relsPath = sheet.path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+    const relsPath = sheet.path.replace(/([^/]+)$/, "_rels/$1.rels");
     const parts = relMap(files, relsPath).byType.filter((r) => /slicer(?!Cache)/i.test(r.type) || /slicers\//i.test(r.target)).map((r) => resolvePart("xl/worksheets", r.target));
     const anchors = slicerAnchors(files, sheet.path);
     const out: SheetSlicer[] = [];

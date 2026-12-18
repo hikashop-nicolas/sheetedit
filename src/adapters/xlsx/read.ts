@@ -1,5 +1,5 @@
 import type { Cell, CellKind, CellStyle, Phonetic, Sheet, Workbook } from "../../core/model";
-import { colToLetters, ensureCell, firstByLocal, formatNumber, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, shiftFormula } from "../../core/model";
+import { colToLetters, ensureCell, firstByLocal, formatNumber, key, noteExtent, numToStr, parseA1Ref, parseXml, parseXmlOpt, parseXmlText, shiftFormula } from "../../core/model";
 import { resolvePartPath } from "./package";
 import { parseDxfs, readCondFormats } from "./condformat";
 import { readCharts } from "./chart-read";
@@ -18,6 +18,8 @@ import { readSheetControls } from "./control-read";
 import { readOleObjects } from "./ole-read";
 import { readSheetConnections } from "./connection-read";
 import { deferSheet } from "../../core/lazy-sheet";
+import { deferRows, ScanFallback, scanSharedStrings, scanSheetData, sheetDataSpan, type RawCell, type RawRow } from "./sheet-rows";
+import { strFromU8, strToU8 } from "fflate";
 import { readVbaProject, vbaPartOf } from "../../core/vba";
 import { readSheetPrintNames, readXlsxPrintSetup } from "./print-read";
 
@@ -125,6 +127,18 @@ export function parseRichString(el: Element): RichString {
 
 export function readSharedStrings(file: Uint8Array | undefined): RichString[] {
   if (!file) return [];
+  const items = scanSharedStrings(file);
+  if (items) {
+    // Rich items are parsed together in one small document of just them.
+    const rich = items.filter((x): x is { xml: string } => typeof x !== "string");
+    const ns = /<sst\b[^>]*>/.exec(strFromU8(file.subarray(0, 4096)))?.[0].match(/\sxmlns(?::\w+)?\s*=\s*("[^"]*"|'[^']*')/g)?.join("") ?? "";
+    const doc = rich.length ? parseXmlOpt(strToU8(`<sst${ns}>${rich.map((x) => x.xml).join("")}</sst>`)) : undefined;
+    if (!rich.length || doc) {
+      const parsed = doc ? Array.from(doc.getElementsByTagName("si")).map(parseRichString) : [];
+      let k = 0;
+      if (parsed.length === rich.length) return items.map((x) => (typeof x === "string" ? { text: decodeXstring(x) } : parsed[k++]!));
+    }
+  }
   const doc = parseXmlOpt(file);
   if (!doc) return [];
   return Array.from(doc.getElementsByTagName("si")).map(parseRichString);
@@ -426,7 +440,7 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
     else if (state === "veryhidden") sheet.visibility = "veryHidden";
     const index = n - 1;
     const load = (): void => {
-      if (wsFile) loadXlsxSheet(sheet, parseXml(wsFile), ctx);
+      if (wsFile) loadXlsxSheetPart(sheet, wsFile, ctx);
       readSheetControls(sheet, files); // form controls: the worksheet <controls>, ctrlProps and the VML
       readOleObjects(sheet, files); // embedded objects, drawn as their preview pictures
       readSheetConnections(sheet, index, files); // external data ranges sheetedit keeps but does not refresh
@@ -463,8 +477,58 @@ interface SheetContext {
   mdw: number;
 }
 
-/** Fill a sheet from its parsed worksheet part. */
-function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext): void {
+/** Fill a sheet from its worksheet part: the rows by a byte scan, the rest of the part as a DOM. */
+function loadXlsxSheetPart(sheet: Sheet, bytes: Uint8Array, ctx: SheetContext): void {
+  // The root tag: its prefix (the Open XML SDK writes x:worksheet) and namespace declarations.
+  const head = strFromU8(bytes.subarray(0, Math.min(bytes.length, 16384))).replace(/<\?[^]*?\?>|<!--[^]*?-->/g, (m) => " ".repeat(m.length));
+  const root = /<([A-Za-z_][\w.-]*)(?::([A-Za-z_][\w.-]*))?\b[^>]*>/.exec(head);
+  const prefix = root?.[2] ? root[1]! : "";
+  const decls = root?.[0].match(/\sxmlns(?::[\w.-]+)?\s*=\s*("[^"]*"|'[^']*')/g)?.join("") ?? "";
+  const span = root && (!prefix || root[2] === "worksheet") ? sheetDataSpan(bytes, prefix) : null;
+  if (span) {
+    const rows: ScannedRows = { attrs: [], r: [], start: [], end: [], implicit: [] };
+    const acc = sharedFormulas();
+    try {
+      scanSheetData(bytes, span.inner, span.close, (row, start, end) => {
+        rows.attrs.push({ ...row });
+        rows.r.push(row.r);
+        rows.start.push(start);
+        rows.end.push(end);
+        if (row.implicit) rows.implicit.push(row.r);
+      }, (raw) => addCell(sheet, raw, raw.hasIs ? inlineRich(raw.isXml, decls) : undefined, undefined, ctx.shared, ctx.styles, acc), prefix);
+    } catch (e) {
+      if (!(e instanceof ScanFallback)) throw e;
+      sheet.cells = new Map();
+      sheet.maxRow = sheet.maxCol = 0;
+      loadXlsxSheet(sheet, parseXml(bytes), ctx);
+      return;
+    }
+    const doc = parseXmlText(strFromU8(bytes.subarray(0, span.inner)) + strFromU8(bytes.subarray(span.close)));
+    if (prefix) {
+      // A prefixed root the DOM reader could not strip reads as before; one it did keeps
+      // declaring the prefix, which the rows still use when copied back.
+      if (doc.documentElement.prefix) {
+        sheet.cells = new Map();
+        sheet.maxRow = sheet.maxCol = 0;
+        loadXlsxSheet(sheet, parseXml(bytes), ctx);
+        return;
+      }
+      const uri = new RegExp(`\\sxmlns:${prefix}\\s*=\\s*["']([^"']*)["']`).exec(root![0])?.[1] ?? SS_NS;
+      doc.documentElement.setAttributeNS("http://www.w3.org/2000/xmlns/", `xmlns:${prefix}`, uri);
+    }
+    acc.resolve();
+    loadXlsxSheet(sheet, doc, ctx, rows);
+    deferRows(sheet, bytes, rows, doc.documentElement);
+    return;
+  }
+  loadXlsxSheet(sheet, parseXml(bytes), ctx);
+}
+
+interface ScannedRows { attrs: RawRow[]; r: number[]; start: number[]; end: number[]; implicit: number[] }
+const SS_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+/** Fill a sheet from its parsed worksheet part. With `scanned`, the cells are already read. */
+function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext, scanned?: ScannedRows): void {
   const { files, shared, styles, dxfs, theme, themeMap, shapeStyles, mdw } = ctx;
   const path = sheet.path!;
   const sheetData = doc.getElementsByTagName("sheetData")[0];
@@ -519,17 +583,19 @@ function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext): void {
     const hiddenRows = new Set<number>();
     const rowOutline = new Map<number, number>();
     const rowCollapsed = new Set<number>();
-    for (const rowEl of Array.from(sheetData.children)) {
-      if (rowEl.localName !== "row") continue;
-      const r = Number(rowEl.getAttribute("r") || "0");
+    const rowAttrs: RawRow[] = scanned?.attrs.filter((a) => a.explicit) ?? Array.from(sheetData.children)
+      .filter((el) => el.localName === "row")
+      .map((el) => ({ r: Number(el.getAttribute("r") || "0"), explicit: true, implicit: false, ht: el.getAttribute("ht"), customHeight: el.getAttribute("customHeight"), hidden: el.getAttribute("hidden"), outlineLevel: el.getAttribute("outlineLevel"), collapsed: el.getAttribute("collapsed") }));
+    for (const a of rowAttrs) {
+      const r = a.r;
       if (!r) continue;
-      const ht = Number(rowEl.getAttribute("ht") || "0");
+      const ht = Number(a.ht || "0");
       if (ht) rh.set(r, Math.round((ht * 4) / 3));
-      if (ht && !/^(1|true)$/.test(rowEl.getAttribute("customHeight") ?? "")) autoRows.add(r);
-      if (rowEl.getAttribute("hidden") === "1" || rowEl.getAttribute("hidden") === "true") hiddenRows.add(r);
-      const level = Number(rowEl.getAttribute("outlineLevel") || "0");
+      if (ht && !/^(1|true)$/.test(a.customHeight ?? "")) autoRows.add(r);
+      if (a.hidden === "1" || a.hidden === "true") hiddenRows.add(r);
+      const level = Number(a.outlineLevel || "0");
       if (level > 0) rowOutline.set(r, level);
-      if (rowEl.getAttribute("collapsed") === "1" || rowEl.getAttribute("collapsed") === "true") rowCollapsed.add(r);
+      if (a.collapsed === "1" || a.collapsed === "true") rowCollapsed.add(r);
     }
     if (rh.size) sheet.rowHeights = rh;
     if (autoRows.size) sheet.autoRows = autoRows;
@@ -607,7 +673,7 @@ function loadXlsxSheet(sheet: Sheet, doc: Document, ctx: SheetContext): void {
     }
     if (merges.length) sheet.merges = merges;
   }
-  if (sheetData) readSheetData(sheet, sheetData, shared, styles);
+  if (sheetData && !scanned) readSheetData(sheet, sheetData, shared, styles);
   readHyperlinks(sheet, doc, files, path);
   readDataValidations(sheet, doc);
   readCondFormats(sheet, doc, dxfs, theme);
@@ -660,7 +726,7 @@ function readHyperlinks(sheet: Sheet, doc: Document, files: Record<string, Uint8
   const links = doc.getElementsByTagName("hyperlink");
   if (!links.length) return;
   const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc = files[relsPath] ? parseXmlOpt(files[relsPath]) : undefined;
   const url = new Map<string, string>();
   if (relsDoc)
@@ -742,7 +808,7 @@ function readDataValidations(sheet: Sheet, doc: Document): void {
     cell. Both parts are referenced from the sheet's rels; threaded-comment authors resolve
     through xl/persons/*.xml. The comment parts round-trip untouched; this only reads them. */
 function readComments(sheet: Sheet, files: Record<string, Uint8Array>, path: string): void {
-  const relsPath = path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = path.replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc = files[relsPath] ? parseXmlOpt(files[relsPath]) : undefined;
   if (!relsDoc) return;
   const resolve = (tgt: string): string => {
@@ -793,11 +859,8 @@ function readComments(sheet: Sheet, files: Record<string, Uint8Array>, path: str
 }
 
 export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichString[], styles: XlsxStyles): void {
-  // Shared formulas: the master <f t="shared" si ref> holds the text; children are
-  // empty <f t="shared" si/>. Resolve each child to the master's formula shifted by
-  // its offset so recalc (and a possible de-share on save) can treat it normally.
-  const sharedMasters = new Map<string, { row: number; col: number; formula: string }>();
-  const sharedChildren: Cell[] = [];
+  const acc = sharedFormulas();
+  const raw: RawCell = { row: 0, col: 0, t: null, s: null, cm: false, hasF: false, fText: "", fT: null, fRef: null, fSi: null, hasV: false, vText: "", hasIs: false, isXml: "" };
   let prevRow = 0;
   for (const rowEl of Array.from(sheetData.getElementsByTagName("row"))) {
     const rAttr = rowEl.getAttribute("r");
@@ -823,110 +886,153 @@ export function readSheetData(sheet: Sheet, sheetData: Element, shared: RichStri
         if (row) c.setAttribute("r", colToLetters(col) + row);
       }
       if (!row) continue;
-      const t = c.getAttribute("t");
       const fEl = firstByLocal(c, "f");
       const vEl = firstByLocal(c, "v");
       const isEl = firstByLocal(c, "is");
-      const formulaText = fEl ? decodeXstring(fEl.textContent ?? "").trim() : undefined;
-      const formula = formulaText ? formulaText : undefined;
-
-      let value = "";
-      let kind: CellKind = "blank";
-      let phonetic: Phonetic[] | undefined;
-      let richRuns: import("../../core/model").TextRun[] | undefined;
-      if (t === "s") {
-        const ss = shared[Number(vEl?.textContent ?? "0")] ?? { text: "" };
-        value = ss.text;
-        phonetic = ss.phonetic;
-        richRuns = ss.runs;
-        kind = "s";
-      } else if (t === "inlineStr") {
-        const ss = isEl ? parseRichString(isEl) : { text: "" };
-        value = ss.text;
-        phonetic = ss.phonetic;
-        richRuns = ss.runs;
-        kind = "s";
-      } else if (t === "str") {
-        value = tText(vEl ?? undefined);
-        kind = "s";
-      } else if (t === "b") {
-        value = vEl?.textContent === "1" ? "TRUE" : "FALSE";
-        kind = "b";
-      } else if (t === "e") {
-        value = vEl?.textContent ?? "";
-        kind = "e";
-      } else if (t === "d") {
-        // ISO 8601 date cell: model it as a serial so formulas and formats work.
-        const iso = vEl?.textContent ?? "";
-        const serial = iso === "" ? null : isoToSerial(iso);
-        if (serial != null) {
-          value = numToStr(serial);
-          kind = "n";
-        } else {
-          value = iso;
-          kind = iso === "" ? "blank" : "s";
-        }
-      } else {
-        value = vEl?.textContent ?? "";
-        kind = value === "" ? "blank" : "n";
-      }
-
-      const cell: Cell = {
-        row,
-        col,
-        value,
-        kind,
-        formula,
-        // A formula with no <v> at all shipped without a result. An empty <v> is a result only on
-        // a string cell (t="str"), which is what IF(x="","",...) computes to and must be kept; on a
-        // number cell it is an empty placeholder, as openpyxl writes for every formula.
-        ...(formula && ((!vEl && !isEl) || (vEl && (vEl.textContent ?? "") === "" && (t == null || t === "" || t === "n")))
-          ? { uncomputed: true } : {}),
-        el: c,
-        style: c.getAttribute("s") ?? undefined,
-        phonetic,
-        richRuns,
-      };
-      // Legacy array formula: the top-left cell carries <f t="array" ref="A1:C3">.
-      if (fEl?.getAttribute("t") === "array") cell.arrayRef = fEl.getAttribute("ref") ?? undefined;
-      // Excel marks a dynamic-array formula with cell metadata (cm); one without it is read the old way.
-      else if (formula && !c.hasAttribute("cm")) cell.implicit = true;
-      // A formula cell takes its style's format even with no number cached yet: an openpyxl
-      // total arrives empty, and the value computed on open must still show as the file says.
-      if (kind !== "n" && formula) {
-        const fmt = resolveXlsxFmt(styles, cell.style);
-        if (fmt != null) cell.numFmt = fmt;
-      }
-      if (kind === "n") {
-        const fmt = resolveXlsxFmt(styles, cell.style);
-        if (fmt != null) {
-          cell.numFmt = fmt;
-          const d = formatNumber(fmt, value);
-          if (d != null) cell.display = d;
-        }
-        // A t="d" cell whose style has no date format still must display as a date.
-        if (t === "d" && !isDateFmt(cell.numFmt)) {
-          cell.numFmt = (vEl?.textContent ?? "").includes("T") ? "yyyy-mm-dd hh:mm:ss" : "yyyy-mm-dd";
-          cell.numFmtDirty = true;
-          const d = formatNumber(cell.numFmt, value);
-          if (d != null) cell.display = d;
-        }
-      }
-      if (cell.style != null) cell.cellStyle = styles.xfStyles[Number(cell.style)];
-      if (fEl?.getAttribute("t") === "shared") {
-        const si = fEl.getAttribute("si");
-        if (si != null) {
-          cell.sharedSi = si;
-          if (formula) sharedMasters.set(si, { row, col, formula });
-          else sharedChildren.push(cell);
-        }
-      }
-      sheet.cells.set(key(row, col), cell);
-      noteExtent(sheet, row, col);
+      raw.row = row;
+      raw.col = col;
+      raw.t = c.getAttribute("t");
+      raw.s = c.getAttribute("s");
+      raw.cm = c.hasAttribute("cm");
+      raw.hasF = !!fEl;
+      raw.fText = fEl?.textContent ?? "";
+      raw.fT = fEl?.getAttribute("t") ?? null;
+      raw.fRef = fEl?.getAttribute("ref") ?? null;
+      raw.fSi = fEl?.getAttribute("si") ?? null;
+      raw.hasV = !!vEl;
+      raw.vText = vEl?.textContent ?? "";
+      raw.hasIs = !!isEl;
+      addCell(sheet, raw, isEl ? parseRichString(isEl) : undefined, c, shared, styles, acc);
     }
   }
-  for (const cell of sharedChildren) {
-    const m = sharedMasters.get(cell.sharedSi!);
-    if (m) cell.formula = shiftFormula(m.formula, cell.row - m.row, cell.col - m.col);
+  acc.resolve();
+}
+
+/** Shared formulas: children of a group take the master's text, shifted by their offset. */
+function sharedFormulas(): { masters: Map<string, { row: number; col: number; formula: string }>; children: Cell[]; resolve: () => void } {
+  const masters = new Map<string, { row: number; col: number; formula: string }>();
+  const children: Cell[] = [];
+  return {
+    masters,
+    children,
+    resolve: () => {
+      for (const cell of children) {
+        const m = masters.get(cell.sharedSi!);
+        if (m) cell.formula = shiftFormula(m.formula, cell.row - m.row, cell.col - m.col);
+      }
+    },
+  };
+}
+
+const plainInline = /^<is>(?:<t>([^<&]*)<\/t>|<t xml:space="preserve">([^<&]*)<\/t>)<\/is>$/;
+
+/** An inline string from its raw <is> markup: plain text directly, anything richer through a DOM. */
+function inlineRich(xml: string, decls: string): RichString {
+  const m = plainInline.exec(xml);
+  if (m) return { text: decodeXstring((m[1] ?? m[2] ?? "").replace(/\r\n?/g, "\n")) };
+  // Wrapped in an element declaring the worksheet's namespaces, so its prefixes resolve.
+  const doc = new DOMParser().parseFromString(`<w${decls}>${xml}</w>`, "application/xml");
+  const el = doc.documentElement.firstElementChild;
+  return doc.getElementsByTagName("parsererror").length || !el ? { text: "" } : parseRichString(el);
+}
+
+/** One cell of the model from what its <c> holds. */
+function addCell(
+  sheet: Sheet,
+  raw: RawCell,
+  rich: RichString | undefined,
+  el: Element | undefined,
+  shared: RichString[],
+  styles: XlsxStyles,
+  acc: ReturnType<typeof sharedFormulas>,
+): void {
+  const { row, col, t } = raw;
+  const formulaText = raw.hasF ? decodeXstring(raw.fText).trim() : undefined;
+  const formula = formulaText ? formulaText : undefined;
+  const vText = raw.vText;
+
+  let value = "";
+  let kind: CellKind = "blank";
+  let phonetic: Phonetic[] | undefined;
+  let richRuns: import("../../core/model").TextRun[] | undefined;
+  if (t === "s") {
+    const ss = shared[Number(raw.hasV ? vText : "0")] ?? { text: "" };
+    value = ss.text;
+    phonetic = ss.phonetic;
+    richRuns = ss.runs;
+    kind = "s";
+  } else if (t === "inlineStr") {
+    const ss = rich ?? { text: "" };
+    value = ss.text;
+    phonetic = ss.phonetic;
+    richRuns = ss.runs;
+    kind = "s";
+  } else if (t === "str") {
+    value = decodeXstring(vText);
+    kind = "s";
+  } else if (t === "b") {
+    value = vText === "1" ? "TRUE" : "FALSE";
+    kind = "b";
+  } else if (t === "e") {
+    value = vText;
+    kind = "e";
+  } else if (t === "d") {
+    // ISO 8601 date cell: model it as a serial so formulas and formats work.
+    const iso = vText;
+    const serial = iso === "" ? null : isoToSerial(iso);
+    if (serial != null) {
+      value = numToStr(serial);
+      kind = "n";
+    } else {
+      value = iso;
+      kind = iso === "" ? "blank" : "s";
+    }
+  } else {
+    value = vText;
+    kind = value === "" ? "blank" : "n";
   }
+
+  // Every field set below is declared up front, so a cell stays one compact object.
+  const cell: Cell = { row, col, value, kind, formula, style: raw.s ?? undefined, phonetic, richRuns, numFmt: undefined, display: undefined, cellStyle: undefined };
+  // A formula with no <v> at all shipped without a result. An empty <v> is a result only on
+  // a string cell (t="str"), which is what IF(x="","",...) computes to and must be kept; on a
+  // number cell it is an empty placeholder, as openpyxl writes for every formula.
+  if (formula && ((!raw.hasV && !raw.hasIs) || (raw.hasV && vText === "" && (t == null || t === "" || t === "n")))) cell.uncomputed = true;
+  if (el) cell.el = el;
+  // Legacy array formula: the top-left cell carries <f t="array" ref="A1:C3">.
+  if (raw.fT === "array") cell.arrayRef = raw.fRef ?? undefined;
+  // Excel marks a dynamic-array formula with cell metadata (cm); one without it is read the old way.
+  else if (formula && !raw.cm) cell.implicit = true;
+  // A formula cell takes its style's format even with no number cached yet: an openpyxl
+  // total arrives empty, and the value computed on open must still show as the file says.
+  if (kind !== "n" && formula) {
+    const fmt = resolveXlsxFmt(styles, cell.style);
+    if (fmt != null) cell.numFmt = fmt;
+  }
+  if (kind === "n") {
+    const fmt = resolveXlsxFmt(styles, cell.style);
+    if (fmt != null) {
+      cell.numFmt = fmt;
+      const d = formatNumber(fmt, value);
+      if (d != null) cell.display = d;
+    }
+    // A t="d" cell whose style has no date format still must display as a date.
+    if (t === "d" && !isDateFmt(cell.numFmt)) {
+      cell.numFmt = vText.includes("T") ? "yyyy-mm-dd hh:mm:ss" : "yyyy-mm-dd";
+      cell.numFmtDirty = true;
+      const d = formatNumber(cell.numFmt, value);
+      if (d != null) cell.display = d;
+    }
+  }
+  if (cell.style != null) cell.cellStyle = styles.xfStyles[Number(cell.style)];
+  if (raw.hasF && raw.fT === "shared") {
+    const si = raw.fSi;
+    if (si != null) {
+      cell.sharedSi = si;
+      if (formula) acc.masters.set(si, { row, col, formula });
+      else acc.children.push(cell);
+    }
+  }
+  sheet.cells.set(key(row, col), cell);
+  noteExtent(sheet, row, col);
 }

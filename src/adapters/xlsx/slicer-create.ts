@@ -166,7 +166,7 @@ export function createSlicer(wb: Workbook, sheet: Sheet, target: SlicerTarget, f
   }
 
   // --- the view part: one <x14:slicers> per sheet, holding this sheet's slicer views ---
-  const sheetRels = sheet.path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const sheetRels = sheet.path.replace(/([^/]+)$/, "_rels/$1.rels");
   const relsDoc = wb.files[sheetRels] ? parseXmlOpt(wb.files[sheetRels]) : undefined;
   const existing = relsDoc && Array.from(relsDoc.getElementsByTagName("Relationship")).find((r) => r.getAttribute("Type") === REL_SLICER);
   let slicerPath: string;

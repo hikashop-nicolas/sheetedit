@@ -137,7 +137,7 @@ export function readXlsxControls(wb: Workbook, files: Record<string, Uint8Array>
 /** Read the form and ActiveX controls of one parsed worksheet. */
 export function readSheetControls(sheet: Sheet, files: Record<string, Uint8Array>): void {
   if (!sheet.path || !sheet.doc) return;
-  const relsPath = sheet.path.replace(/worksheets\/(sheet[^/]+\.xml)$/i, "worksheets/_rels/$1.rels");
+  const relsPath = sheet.path.replace(/([^/]+)$/, "_rels/$1.rels");
   const rels = relMap(files, relsPath);
   // The legacy VML drawing carries the shapes; a sheet can only have one.
   const vmlRel = rels.byType.find((r) => /vmlDrawing/i.test(r.type));
