@@ -8,6 +8,12 @@ import { isDateFmt } from "./dates";
 import { dynamicArrayFunctions } from "./dynamic-arrays";
 import { extraFunctions, odfFunctions } from "./functions";
 import { financialFunctions } from "./financial";
+import { bondFunctions } from "./fn-bonds";
+import { statFunctions } from "./fn-stats";
+import { miscFunctions } from "./fn-misc";
+import { odfOnlyFunctions } from "./fn-odf";
+import { contextFunctions } from "./fn-context";
+import { etaNames, hasLambda, inlineNamedLambdas, installLambdas, isLambdaSheet, lambdaCell, lambdaFunctions, lambdaRange, lambdaVariable, renameLambdaParams, stringifyLambdas } from "./fn-lambda";
 import { allowRawRefs, fixBlankCompare, fixBlankResults, fixIndexSheet, referenceFunctions } from "./reference-fns";
 import { expandLet, hasLet } from "./let-expand";
 import { expandTableRefs, hasTableRef, tableBodyRef } from "./table-refs";
@@ -34,6 +40,18 @@ function unknownLetterNames(f: string, names: Map<string, string> | undefined): 
     /(?<![\w.$:!#\]])([A-Za-z]{1,3})(?![\w.(!:$\[])/g,
     (all, w: string, at: number, s: string) => (/:\s*$/.test(s.slice(0, at)) || names?.has(w) || names?.has(w.toUpperCase()) ? all : "#NAME?")))).join("");
 }
+
+/** A1# (the spill range anchored at A1) as the ANCHORARRAY(A1) Excel stores it as. */
+function spillRefs(f: string): string {
+  return f.split(/("(?:[^"]|"")*")/).map((part, i) => (i % 2 ? part : part.replace(
+    /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?\d+)#(?![A-Za-z/0-9])/g, "ANCHORARRAY($1$2)"))).join("");
+}
+
+let knownFns: Set<string> | undefined;
+/** Whether a bare word names a function (for eta-reduced LAMBDA arguments such as BYROW(A1:C3, SUM)). */
+const isFunctionName = (n: string): boolean => (knownFns ??= new Set(Object.keys((new (FormulaParser as unknown as new (c: unknown) => { functions: object })({
+  functions: { ...bondFunctions(), ...statFunctions(), ...miscFunctions(), ...odfOnlyFunctions(), ...dynamicArrayFunctions(), ...extraFunctions(), ...financialFunctions(), ...lambdaFunctions().functions },
+})).functions))).has(n);
 
 /** AND(,TRUE): the grammar drops a leading empty argument, which in these functions is FALSE. */
 function leadingEmptyFalse(f: string): string {
@@ -244,7 +262,7 @@ export interface FNode {
 }
 
 // Formulas whose result may be a 2-D array (so it must be requested whole and spilled).
-const SPILL_FN_RE = /\b(?:UNIQUE|SORT|SORTBY|FILTER|SEQUENCE|TRANSPOSE|RANDARRAY|MMULT|MUNIT|TAKE|DROP|CHOOSEROWS|CHOOSECOLS|EXPAND|HSTACK|VSTACK|TOROW|TOCOL|WRAPROWS|WRAPCOLS|TEXTSPLIT)\s*\(/i;
+const SPILL_FN_RE = /\b(?:UNIQUE|SORT|SORTBY|FILTER|SEQUENCE|TRANSPOSE|RANDARRAY|MMULT|MUNIT|TAKE|DROP|CHOOSEROWS|CHOOSECOLS|EXPAND|HSTACK|VSTACK|TOROW|TOCOL|WRAPROWS|WRAPCOLS|TEXTSPLIT|MAKEARRAY|MAP|REDUCE|SCAN|BYROW|BYCOL|GROUPBY|PIVOTBY|_LAMBDA\.CALL|ANCHORARRAY|TRIMRANGE|_TRO_[A-Z]+|LINEST|LOGEST|TREND|GROWTH|MODE\.MULT|MINVERSE|REGEXEXTRACT|FILTERXML)\s*\(/i;
 // A bare range reference (optionally sheet-qualified), e.g. A1:C3 or Sheet2!$A$1:$B$9.
 const BARE_RANGE_RE = /^(?:'[^']+'|[^!]+)?!?\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+$/;
 
@@ -566,13 +584,20 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   const prepareOnce = (formula: string, row: number, sheet: string): string => {
     let f = wb.kind === "ods" ? odfNamesForCalc(formula) : formula;
     if (hasTableRef(f)) f = expandTableRefs(f, wb, row);
+    if (namedLambdas.size) f = inlineNamedLambdas(f, (n) => namedLambdas.get(n.toUpperCase()));
     if (hasLet(f)) f = expandLet(f);
+    if (f.includes("#")) f = spillRefs(f);
+    const lambda = hasLambda(f);
+    if (lambda) f = renameLambdaParams(etaNames(f, isFunctionName));
     f = expandSheetSpans(expandValueNames(inlineColumnNames(f, namesOf(sheet)), wb.definedNames), sheetNames, extentOf);
     if (hasAnchoredLine(f)) f = unanchorLines(f);
     if (f.includes("(,")) f = leadingEmptyFalse(f);
-    if (/[A-Za-z]/.test(f) && !/LAMBDA\s*\(/i.test(f)) f = unknownLetterNames(f, namesOf(sheet));
+    if (/[A-Za-z]/.test(f) && !lambda) f = unknownLetterNames(f, namesOf(sheet));
     return cutWholeColumnArgs(spelledWholeColumns(f), usedRows());
   };
+  // Defined names holding a LAMBDA, called like functions.
+  const namedLambdas = new Map<string, string>();
+  for (const [n, ref] of wb.definedNames ?? []) if (/^\s*=?\s*(?:_xlfn\.)?LAMBDA\s*\(/i.test(ref)) namedLambdas.set(n.toUpperCase(), ref.replace(/^\s*=/, ""));
 
   const depParser = new FP.DepParser({ onVariable: (name: string, sheet?: string) => nameToRef(name, sheet) });
   const depCache = depCacheOf(wb);
@@ -670,9 +695,11 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   const noteFmt = (c: Cell | undefined) => {
     if (c?.numFmt != null && isDateFmt(c.numFmt)) sawDateFmt ??= c.numFmt;
   };
-  const parser = new FP({
-    onVariable: (name: string, sheet?: string) => nameToRef(name, sheet),
+  const lambdas = lambdaFunctions(), wbFns = contextFunctions(wb);
+  const config = {
+    onVariable: (name: string, sheet?: string) => lambdaVariable(name) ?? nameToRef(name, sheet),
     onCell: (ref: { sheet?: string; row: number; col: number }) => {
+      if (isLambdaSheet(ref.sheet)) return lambdaCell(ref);
       if (sheetOf(ref.sheet) === null) return FE.REF;
       const c = lookup(ref.sheet, ref.row, ref.col);
       noteFmt(c);
@@ -680,6 +707,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       return argValue(c);
     },
     onRange: (ref: { sheet?: string; from: { row: number; col: number }; to: { row: number; col: number } }) => {
+      if (isLambdaSheet(ref.sheet)) return lambdaRange(ref);
       if (sheetOf(ref.sheet) === null) return [[FE.REF]];
       const out: unknown[][] = [];
       const whole = cutWhole && ref.from.row === 1 && ref.to.row === MAX_ROW;
@@ -696,16 +724,28 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       }
       return out;
     },
-    functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...odfFunctions(), ...financialFunctions(), ...referenceFunctions() },
-  });
-  allowRawRefs(parser);
-  broadcastOperators(parser);
-  guardScalarArgs(parser);
-  broadcastFunctions(parser);
-  propagateErrors(parser);
-  fixIndexSheet(parser);
-  fixBlankCompare(parser);
-  fixBlankResults(parser);
+    functions: { ...fastAggregates(), ...bondFunctions(), ...statFunctions(), ...miscFunctions(), ...odfOnlyFunctions(), ...dynamicArrayFunctions(), ...extraFunctions(), ...odfFunctions(), ...financialFunctions(), ...referenceFunctions() },
+    functionsNeedContext: { ...lambdas.functions, ...wbFns.functions },
+  };
+  // LAMBDA bodies are parsed by a parser of their own per nesting depth: the grammar is not re-entrant.
+  const pool: unknown[] = [];
+  const lambdaEnv = { parserAt: (d: number) => (pool[d] ??= build()) as never };
+  const build = (): { parse(f: string, pos: unknown, allowReturnArray?: boolean): unknown } => {
+    const p = new FP(config);
+    for (const n of wbFns.raw) (p as unknown as { funsNeedContextAndNoDataRetrieve: string[] }).funsNeedContextAndNoDataRetrieve.push(n);
+    installLambdas(p, lambdaEnv);
+    allowRawRefs(p);
+    broadcastOperators(p);
+    guardScalarArgs(p);
+    broadcastFunctions(p);
+    propagateErrors(p);
+    fixIndexSheet(p);
+    fixBlankCompare(p);
+    fixBlankResults(p);
+    return p;
+  };
+  const parser = build();
+  pool[0] = parser;
 
   // Dynamic-array spill: a plain formula (no legacy arrayRef) whose result is a 2-D array with
   // more than one cell spills into the anchor + the range below/right of it. A non-empty obstacle
@@ -796,6 +836,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       cutWhole = (!wantArray || implicitArr) && wholeColumnsCuttable(f);
       preparedF = f;
       inSubtotal = SUBTOTAL_RE.test(f);
+      if (f.includes("_xlpm.") || /LAMBDA\s*\(/i.test(f)) f = stringifyLambdas(f);
       res = parser.parse(f, { row: node.cell.row, col: node.cell.col, sheet: node.sheet.name }, wantArray);
     } catch (err) {
       // Unsupported function / parse error: keep the file's cached value, but
@@ -921,7 +962,7 @@ export function makeFormulaEvaluator(wb: Workbook): FormulaEvaluator {
       }
       return out;
     },
-    functions: { ...fastAggregates(), ...dynamicArrayFunctions(), ...extraFunctions(), ...odfFunctions(), ...financialFunctions(), ...referenceFunctions() },
+    functions: { ...fastAggregates(), ...bondFunctions(), ...statFunctions(), ...miscFunctions(), ...odfOnlyFunctions(), ...dynamicArrayFunctions(), ...extraFunctions(), ...odfFunctions(), ...financialFunctions(), ...referenceFunctions() },
   });
   allowRawRefs(parser);
   broadcastOperators(parser);

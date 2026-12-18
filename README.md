@@ -79,6 +79,30 @@ formulas and numbers under a translated UI, and `setRegionalLocale(null)` follow
   recomputed in dependency order, across sheets.
 - Formula cells display their computed value, and the formula itself when focused.
 - Existing formulas in the file are preserved on save with refreshed cached values.
+- Function coverage: all of Excel's current worksheet functions are evaluated (about 515 of
+  524), including the dynamic-array set (FILTER, SORT, UNIQUE, SEQUENCE, TAKE, DROP, HSTACK,
+  VSTACK, TOCOL, WRAPROWS, TEXTSPLIT, ...), LET and LAMBDA with MAP, REDUCE, SCAN, BYROW,
+  BYCOL, MAKEARRAY, ISOMITTED, named LAMBDAs and eta-reduced function arguments, GROUPBY,
+  PIVOTBY, PERCENTOF, TRIMRANGE and the trim-range operators, the spill reference `A1#` and
+  `@`, REGEXTEST / REGEXEXTRACT / REGEXREPLACE (PCRE patterns mapped onto JavaScript regular
+  expressions), the database functions (DSUM, DGET, ...), the securities and coupon functions
+  (PRICE, YIELD, COUP*, ODDF*, ...), CONVERT, LINEST / LOGEST / TREND, the FORECAST.ETS family,
+  CELL, INFO, SHEET(S), FORMULATEXT and GETPIVOTDATA (recomputed from the pivot's source rows).
+- The LibreOffice / OpenFormula functions .ods files use are evaluated too: B, SKEWP, FORMULA,
+  DAYSINMONTH, DAYSINYEAR, EASTERSUNDAY, ISLEAPYEAR, MONTHS, WEEKS, WEEKSINYEAR, YEARS, ROT13,
+  ERRORTYPE, ROUNDSIG, REGEX, COLOR, FOURIER, WEEKNUM_OOO, RAWSUBTRACT, the old currency
+  CONVERT and the additive FORECAST.ETS variants.
+- Deliberately not computed (they return an error, and a file's cached value is kept): the CUBE
+  functions, RTD, CALL / REGISTER.ID, WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE and
+  COPILOT need a server or data provider; IMAGE returns #VALUE! as pictures in cells are not
+  supported; LibreOffice's DDE, CURRENT, MULTIPLE.OPERATIONS and the multiplicative
+  FORECAST.ETS variants are not implemented; STYLE only returns its 0.
+- Known approximations: the FORECAST.ETS family fits its own additive Holt-Winters model, so
+  forecasts can differ from Excel's in the last digits; CELL("filename") is empty, CELL("width")
+  assumes Excel's default where the file gives no column width, and INFO answers for a generic
+  system; FORMULA / FORMULATEXT show the formula in Excel syntax, also in .ods files.
+- Typed formulas are written the way each format expects: `_xlfn.` prefixes and `_xlpm.`
+  LET/LAMBDA parameters in .xlsx, `COM.MICROSOFT.` / `ORG.LIBREOFFICE.` names in .ods.
 
 ## Defined names
 

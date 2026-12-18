@@ -16,16 +16,16 @@ const FE = (FormulaParser as unknown as { FormulaError: { NA: unknown; VALUE: un
 const NA = FE.NA, VALUE = FE.VALUE, DIV0 = FE.DIV0, NUM = FE.NUM, REF = FE.REF;
 
 /** Every cell value of an argument, flattened row-major (blanks kept as null). */
-function flat(arg: unknown): unknown[] {
+export function flat(arg: unknown): unknown[] {
   return asMatrix(arg).flat();
 }
 /** The numbers in an argument (text / blanks / booleans skipped, as Excel does inside a range). */
-function nums(arg: unknown): number[] {
+export function nums(arg: unknown): number[] {
   const out: number[] = [];
   for (const v of flat(arg)) if (typeof v === "number" && Number.isFinite(v)) out.push(v);
   return out;
 }
-const text = (v: unknown): string => (v == null ? "" : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : String(v));
+export const text = (v: unknown): string => (v == null ? "" : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : String(v));
 
 /** The parser calls functions on its `funsNeedContext` list (CHOOSE, IF, INDEX, OFFSET, ...) with
     its own context as an extra leading argument. Drop it so the real arguments line up. */
@@ -35,7 +35,7 @@ function dropContext(args: unknown[]): unknown[] {
 }
 
 /** Excel wildcard text match (* any run, ? any single char, ~ escapes them), case-insensitive. */
-function wildcardMatch(value: string, pattern: string): boolean {
+export function wildcardMatch(value: string, pattern: string): boolean {
   let src = "";
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i]!;
@@ -46,7 +46,7 @@ function wildcardMatch(value: string, pattern: string): boolean {
 }
 
 /** Does a cell value satisfy an Excel criteria string (">1", "<>x", "ab*", 5)? */
-function matchCriteria(value: unknown, criteria: unknown): boolean {
+export function matchCriteria(value: unknown, criteria: unknown): boolean {
   // An empty criteria cell is 0. A number also matches text spelling it ("1"), as Excel counts.
   if (criteria == null) criteria = 0;
   if (typeof criteria === "number") return value === criteria || (typeof value === "string" && value.trim() !== "" && Number(value) === criteria);
@@ -274,13 +274,13 @@ function CHOOSE(index: unknown, ...vals: unknown[]): unknown {
 
 // --- statistics -------------------------------------------------------------
 
-function percentileOf(sorted: number[], k: number): unknown {
+export function percentileOf(sorted: number[], k: number): unknown {
   if (!sorted.length || !(k >= 0 && k <= 1)) return NUM;
   const idx = k * (sorted.length - 1);
   const lo = Math.floor(idx), hi = Math.ceil(idx);
   return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (idx - lo);
 }
-function variance(v: number[], sample: boolean): unknown {
+export function variance(v: number[], sample: boolean): unknown {
   const n = v.length;
   if (n < (sample ? 2 : 1)) return DIV0;
   const mean = v.reduce((a, b) => a + b, 0) / n;
@@ -345,12 +345,13 @@ const builtins = (new FormulaParser({}) as unknown as { functions: Record<string
 const builtinDateValue = builtins.DATEVALUE;
 
 // Excel's pre-2010 statistics names, as the modern function each became (extra trailing args fixed).
+// TTEST and ZTEST live in fn-stats.ts with T.TEST and Z.TEST.
 const LEGACY_STATS: Record<string, [string, ...unknown[]]> = {
   NORMSDIST: ["NORM.S.DIST", true], NORMSINV: ["NORM.S.INV"], NORMDIST: ["NORM.DIST"], NORMINV: ["NORM.INV"],
-  CHIDIST: ["CHISQ.DIST.RT"], CHIINV: ["CHISQ.INV.RT"], CHITEST: ["CHISQ.TEST"], TINV: ["T.INV.2T"], TTEST: ["T.TEST"],
+  CHIDIST: ["CHISQ.DIST.RT"], CHIINV: ["CHISQ.INV.RT"], CHITEST: ["CHISQ.TEST"], TINV: ["T.INV.2T"],
   FDIST: ["F.DIST.RT"], FINV: ["F.INV.RT"], FTEST: ["F.TEST"], BINOMDIST: ["BINOM.DIST"], CRITBINOM: ["BINOM.INV"],
   EXPONDIST: ["EXPON.DIST"], GAMMADIST: ["GAMMA.DIST"], GAMMAINV: ["GAMMA.INV"], LOGINV: ["LOGNORM.INV"],
-  POISSON: ["POISSON.DIST"], WEIBULL: ["WEIBULL.DIST"], ZTEST: ["Z.TEST"], CONFIDENCE: ["CONFIDENCE.NORM"],
+  POISSON: ["POISSON.DIST"], WEIBULL: ["WEIBULL.DIST"], CONFIDENCE: ["CONFIDENCE.NORM"],
   COVAR: ["COVARIANCE.P"], BETAINV: ["BETA.INV"],
 };
 
@@ -554,7 +555,7 @@ function fTest(a: unknown, b: unknown): unknown {
 }
 
 /** A statistic's numbers: ranges give their numbers; a typed TRUE, 2 or "3" counts; typed other text is #VALUE!. */
-function statNums(args: unknown[]): number[] | unknown {
+export function statNums(args: unknown[]): number[] | unknown {
   const out: number[] = [];
   for (const a of args) {
     const w = a as { value?: unknown; isRangeRef?: boolean; isCellRef?: boolean; omitted?: boolean } | null;
@@ -642,7 +643,7 @@ function odfRound(n: unknown, sig: unknown, mode: unknown, up: boolean): unknown
 }
 
 /** Date parts as Excel's functions see them: serial 0 is 1900-01-00, 60 is 1900-02-29. */
-function excelParts(serial: number): { y: number; mo: number; d: number } | null {
+export function excelParts(serial: number): { y: number; mo: number; d: number } | null {
   const n = Math.floor(serial);
   if (n === 0) return { y: 1900, mo: 1, d: 0 };
   if (n === 60) return { y: 1900, mo: 2, d: 29 };
@@ -650,7 +651,7 @@ function excelParts(serial: number): { y: number; mo: number; d: number } | null
 }
 
 /** A date argument as a serial (date text is parsed), or the error to return. */
-function toSerial(date: unknown): unknown {
+export function toSerial(date: unknown): unknown {
   const v = asScalar(date);
   if (v instanceof FE) return v;
   const serial = typeof v === "string" ? parseDateInput(v, regional().dayOrder)?.serial ?? (v.trim() === "" ? NaN : Number(v)) : v == null ? 0 : Number(v);
