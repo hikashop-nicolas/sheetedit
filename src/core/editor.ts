@@ -5228,10 +5228,11 @@ export function createSheetEditor(
         beginEditing(r, c); // the text is changing: the input, not the overlay, is what the cell shows
       });
       let cancelEdit = false;
-      const commit = () => {
+      const commit = (e?: FocusEvent) => {
         // A re-render may have replaced this input while it was focused; a late blur
         // on the stale element must not commit its outdated value.
         if (cur.inputs.get(ki) !== input) return;
+        refocusAfter(e);
         if (barGrab) return; // focus is moving into the formula bar: the edit continues there
         endEditing();
         if (cancelEdit) {
@@ -6139,6 +6140,22 @@ export function createSheetEditor(
     p.scrollEl.addEventListener("pointerdown", () => { lastPane = p; }, true);
   }
 
+  /**
+   * Committing on blur can re-render the grid, which detaches the cell the focus is moving to (a
+   * click, tap or Tab): focus then lands nowhere and the next keystrokes are lost. Follow it.
+   */
+  const refocusAfter = (e?: FocusEvent): void => {
+    const next = e?.relatedTarget;
+    const rc = next instanceof HTMLInputElement ? next.closest("td")?.getAttribute("data-rc") : null;
+    if (!rc) return;
+    const sheet = wb.sheets[active];
+    setTimeout(() => {
+      if (next!.isConnected || wb.sheets[active] !== sheet) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body) return; // focus went somewhere on purpose
+      inputAt(rc)?.focus({ preventScroll: true });
+    });
+  };
   /** The grid cell being typed into, with its text and caret (a rebuild would lose them). */
   const pendingCell = (): { sheet: Sheet; r: number; c: number; val: string; ss: number | null; se: number | null } | null => {
     const ae = document.activeElement;
