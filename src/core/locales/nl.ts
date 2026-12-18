@@ -568,6 +568,7 @@ const nl: Record<string, string> = {
   noteNew: "Nieuwe notitie",
   xlsKeepsOlePictures: "Dit .xls-bestand bevat {n} ingesloten object(en): bij opslaan blijft van elk alleen de afbeelding bewaard.",
   noCellsSheet: "Dit blad heeft geen cellen om te bewerken.",
+  macroSheetReadOnly: "Dit is een Excel 4.0-macroblad: het wordt alleen-lezen getoond en de formules worden nooit uitgevoerd.",
 };
 
 export default nl;

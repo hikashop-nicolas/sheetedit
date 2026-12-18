@@ -568,6 +568,7 @@ const cs: Record<string, string> = {
   noteNew: "Nová poznámka",
   xlsKeepsOlePictures: "Tento soubor .xls obsahuje vložené objekty ({n}): při uložení se z každého zachová jen jeho obrázek.",
   noCellsSheet: "Tento list nemá žádné buňky k úpravě.",
+  macroSheetReadOnly: "Toto je list maker Excelu 4.0: zobrazuje se jen pro čtení a jeho vzorce se nikdy nespouštějí.",
 };
 
 export default cs;

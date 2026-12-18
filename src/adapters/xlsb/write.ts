@@ -893,6 +893,8 @@ export function writeXlsbFiles(wb: Workbook, src: XlsbSource): XlsbWriteResult {
 
   // Every other part, and the relationships with their targets back on the binary names.
   const dropped = new Set<string>();
+  // The transcoded copies of kept macro sheets are for display only.
+  for (const k of Object.keys(files)) if (k.startsWith("xl/xlsbKept/")) dropped.add(k);
   if (formulasChanged) for (const k of Object.keys(src.orig)) if (/^xl\/calcchain\.bin$/i.test(k)) dropped.add(k);
   for (const p of regenerated) {
     // A rebuilt sheet's binary index no longer matches it.

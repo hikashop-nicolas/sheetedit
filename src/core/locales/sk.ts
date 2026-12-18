@@ -568,6 +568,7 @@ const sk: Record<string, string> = {
   noteNew: "Nová poznámka",
   xlsKeepsOlePictures: "Tento súbor .xls obsahuje vložené objekty ({n}): pri uložení sa z každého zachová len jeho obrázok.",
   noCellsSheet: "Tento hárok nemá žiadne bunky na úpravu.",
+  macroSheetReadOnly: "Toto je hárok makier Excelu 4.0: zobrazuje sa len na čítanie a jeho vzorce sa nikdy nespúšťajú.",
 };
 
 export default sk;

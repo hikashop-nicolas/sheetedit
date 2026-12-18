@@ -568,6 +568,7 @@ const ar: Record<string, string> = {
   noteNew: "ملاحظة جديدة",
   xlsKeepsOlePictures: "يحتوي ملف ‎.xls هذا على {n} من الكائنات المضمّنة: عند الحفظ، يُحفظ كل منها كصورته فقط.",
   noCellsSheet: "لا تحتوي هذه الورقة على خلايا لتحريرها.",
+  macroSheetReadOnly: "هذه ورقة ماكرو من Excel 4.0: تُعرض للقراءة فقط ولا تُشغَّل صيغها أبدًا.",
 };
 
 export default ar;

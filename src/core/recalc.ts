@@ -261,6 +261,8 @@ export interface FNode {
   deps: Set<string>;
   /** Shared range groups this formula reads (keys of the pass's group map). */
   groups?: Set<string>;
+  /** Reads a macro sheet: its cached result stands. */
+  keep?: boolean;
 }
 
 // Formulas whose result may be a 2-D array (so it must be requested whole and spilled).
@@ -469,11 +471,12 @@ function aFunctions(
  */
 export function needsCalcOnLoad(wb: Workbook): boolean {
   // An unparsed sheet is asked through its bytes, so the check parses no sheet on open.
-  return wb.sheets.some((sheet) => (isSheetLoaded(sheet) ? sheetNeedsCalc(sheet) : deferredMayBeUncomputed(sheet)));
+  return wb.sheets.some((sheet) => !sheet.macroSheet && (isSheetLoaded(sheet) ? sheetNeedsCalc(sheet) : deferredMayBeUncomputed(sheet)));
 }
 
 /** Whether this sheet holds a formula stored without its result. Parses the sheet if needed. */
 export function sheetNeedsCalc(sheet: Sheet): boolean {
+  if (sheet.macroSheet) return false; // XLM formulas are never evaluated
   for (const cell of sheet.cells.values()) {
     if (cell.formula !== undefined && cell.uncomputed) return true;
   }
@@ -516,6 +519,8 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   const index = new Map<string, FNode>();
   const idOf = (sheetName: string, r: number, c: number) => `${sheetName} ${r}:${c}`;
   for (const sheet of wb.sheets) {
+    // An Excel 4.0 macro sheet's formulas are commands (XLM): nothing on it is ever evaluated.
+    if (sheet.macroSheet) continue;
     for (const cell of sheet.cells.values()) {
       if (cell.formula == null) continue;
       cell.calcFailed = undefined; // re-diagnosed on every pass
@@ -621,6 +626,8 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     }
     for (const ref of refs) {
       const sName = (ref.sheet as string) ?? node.sheet.name;
+      // A formula reading a macro sheet keeps the result the file stored for it.
+      if (byName.get(sName)?.macroSheet) node.keep = true;
       if (ref.from) {
         const from = ref.from as { row: number; col: number };
         const to = ref.to as { row: number; col: number };
@@ -865,7 +872,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   };
   let lastSheet: Sheet | undefined;
   for (const node of order) {
-    if (keepCycle.has(node.id)) continue;
+    if (keepCycle.has(node.id) || node.keep) continue;
     // The previous formula may have changed its sheet's values, so cached reads of it are stale.
     if (lastSheet) sheetVer.set(lastSheet, (sheetVer.get(lastSheet) ?? 0) + 1);
     lastSheet = node.sheet;

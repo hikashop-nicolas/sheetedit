@@ -1,7 +1,7 @@
 // BIFF formula tokens (Ptg, [MS-XLS] 2.5.198) back into A1 formula text, as the xlsx side stores it.
 import { colToLetters } from "../../core/model";
 import { Cursor, readStringNoCch } from "./biff";
-import { FTAB, FTAB_ARGC } from "./ftab";
+import { CETAB, FTAB, FTAB_ARGC } from "./ftab";
 
 export interface FormulaContext {
   biff: number;
@@ -166,10 +166,13 @@ function decode(rgce: Uint8Array, rgcb: Uint8Array | undefined, ctx: FormulaCont
             break;
           }
           case 0x21: case 0x22: {
-            let argc: number, iftab: number;
+            let argc: number, iftab: number, ce = false;
             if (base === 0x22) {
               argc = c.u8() & 0x7f;
-              iftab = ctx.biff <= 3 ? c.u8() : c.u16() & 0x7fff;
+              const tab = ctx.biff <= 3 ? c.u8() : c.u16();
+              // fCeFunc: a macro sheet's command equivalent (ALERT, FORMULA...), not a worksheet function.
+              ce = ctx.biff > 3 && (tab & 0x8000) !== 0;
+              iftab = tab & 0x7fff;
             } else {
               iftab = ctx.biff <= 3 ? c.u8() : c.u16();
               const n = FTAB_ARGC.get(iftab);
@@ -178,7 +181,11 @@ function decode(rgce: Uint8Array, rgcb: Uint8Array | undefined, ctx: FormulaCont
             }
             const args: string[] = [];
             for (let i = 0; i < argc; i++) args.unshift(pop());
-            if (iftab === 255) {
+            if (ce) {
+              const name = CETAB.get(iftab);
+              if (!name) throw new Unsupported("command " + iftab);
+              st.push(name + "(" + args.join(",") + ")");
+            } else if (iftab === 255) {
               // User-defined / add-in: the first argument is the function's name.
               const fn = args.shift() ?? "";
               st.push(fn + "(" + args.join(",") + ")");

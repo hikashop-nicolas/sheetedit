@@ -1,7 +1,7 @@
 // A1 formula text compiled into BIFF8 tokens (Ptg RPN) with Excel's operand classes: reference
 // for range parameters, value for scalars, array inside array parameters and array formulas.
 import { lettersToCol } from "../../core/model";
-import { FTAB, FTAB_ARGC, ftabIndex } from "./ftab";
+import { FTAB, FTAB_ARGC, cetabIndex, ftabIndex } from "./ftab";
 
 export type Ctx = "R" | "V" | "A";
 
@@ -26,6 +26,8 @@ export interface CompileEnv {
   sheet: number;
   /** Force 3D references (defined names). */
   force3d?: boolean;
+  /** A macro sheet's formula: command equivalents (ALERT, FORMULA...) are allowed. */
+  macro?: boolean;
 }
 
 export class CompileError extends Error {}
@@ -45,9 +47,11 @@ export const PARAMS: Record<string, string> = {
   FORECAST: "VAA", SLOPE: "AA", INTERCEPT: "AA", CORREL: "AA", PEARSON: "AA", RSQ: "AA", STEYX: "AA", COVAR: "AA", FREQUENCY: "AA",
   CHITEST: "AA", TTEST: "AAVV", FTEST: "AA", PROB: "AAVV", ZTEST: "RVV", COUNTIFS: "RV", SUMIFS: "RRV", AVERAGEIF: "RVR", AVERAGEIFS: "RRV",
   IFERROR: "VV", CONCATENATE: "V", HYPERLINK: "VV", SERIESSUM: "VVVA", MULTINOMIAL: "R", GCD: "R", LCM: "R", XNPV: "VAA", XIRR: "AAV",
+  // Macro-sheet functions that take references.
+  GOTO: "R", ABSREF: "VR", RELREF: "RR", DEREF: "R", "SET.VALUE": "RV", "GET.FORMULA": "R", REFTEXT: "RV",
 };
 // Functions whose result is a reference (kept in reference class where a reference is wanted).
-export const REF_RESULT = new Set(["OFFSET", "INDEX", "INDIRECT", "IF", "CHOOSE"]);
+export const REF_RESULT = new Set(["OFFSET", "INDEX", "INDIRECT", "IF", "CHOOSE", "ABSREF", "RELREF", "TEXTREF", "LAST.ERROR", "CALLER", "ACTIVE.CELL", "SELECTION"]);
 export const VOLATILE = new Set(["RAND", "NOW", "TODAY", "OFFSET", "INDIRECT", "CELL", "INFO", "RANDBETWEEN"]);
 const ERR: Record<string, number> = { "#NULL!": 0x00, "#DIV/0!": 0x07, "#VALUE!": 0x0f, "#REF!": 0x17, "#NAME?": 0x1d, "#NUM!": 0x24, "#N/A": 0x2a, "#GETTING_DATA": 0x2b };
 // Analysis ToolPak functions: BIFF8 calls them through the add-in EXTERNNAME table.
@@ -399,6 +403,12 @@ export function compileFormula(text: string, env: CompileEnv, top: Ctx = "V"): {
         // A macro spelled like a built-in ("Sum") stays the macro; built-ins are stored upper case.
         if (idx != null && raw !== name && env.isUdf?.(raw)) idx = undefined;
         const retCls: Ctx = c === "R" && !REF_RESULT.has(name) ? "V" : c;
+        const ce = idx == null && env.macro && !raw.includes("!") ? cetabIndex(name) : undefined;
+        if (ce != null) {
+          n.args.forEach((a, i) => emit(a, argClass(i, a)));
+          o.u8(cls(0x22, retCls)); o.u8(n.args.length); o.u16(ce | 0x8000);
+          return;
+        }
         if (idx == null || raw.includes("!")) {
           // Add-in, future or user-defined function: PtgFuncVar(255) whose first argument names it.
           if (raw.includes("!")) qualifiedName(raw, "R"); // [1]!Macro(...): a function in another book

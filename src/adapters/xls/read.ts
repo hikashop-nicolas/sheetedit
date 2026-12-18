@@ -243,7 +243,7 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
     for (const r of records(stream, globalsEnd)) {
       if (BOF_TYPES.has(r.type)) {
         const dt = r.data.length >= 4 ? r.data[2]! | (r.data[3]! << 8) : 0x10;
-        if (depth === 0 && (dt === 0x10 || dt === 0x40)) bound.push({ name: `Sheet${bound.length + 1}`, pos: r.pos, state: 0, type: 0 });
+        if (depth === 0 && (dt === 0x10 || dt === 0x40)) bound.push({ name: `Sheet${bound.length + 1}`, pos: r.pos, state: 0, type: dt === 0x40 ? 1 : 0 });
         depth++;
       } else if (r.type === 0x000a) depth = Math.max(0, depth - 1);
     }
@@ -297,6 +297,7 @@ function parseWorkbookStream(input: Uint8Array, opts: XlsReadOptions): XlsBook {
       if (b.pos <= 0 || b.pos >= stream.length) { damaged ??= `damaged .xls: sheet "${b.name}" points outside the stream`; book.skippedSheets.push(b.name); continue; }
       const sh = newSheet(b.name, b.state);
       sh.boundIndex = bi;
+      if (b.type === 1) sh.macro = true;
       try { readSheet(stream, b.pos, sh, book, ctxBase, blips, false); } catch (e) {
         if (!/^damaged \.xls/.test((e as Error).message)) throw e;
         damaged ??= (e as Error).message;
@@ -752,6 +753,7 @@ function readSheet(stream: Uint8Array, pos: number, sh: XlsSheet, book: XlsBook,
         case 0x0099: sh.stdWidth = c.u16(); break;
         case 0x0225: c.u16(); sh.defRowHeight = c.u16() & 0x7fff; break;
         case 0x0025: sh.defRowHeight = c.u16() & 0x7fff; break;
+        case 0x0061: sh.intl = true; break; // INTL: an international macro sheet
         case 0x0081: { const f = c.u16(); if (f & 0x10) sh.dialog = true; sh.summaryBelow = !!(f & 0x40); sh.summaryRight = !!(f & 0x80); sh.print.fitToPage = !!(f & 0x100); break; }
         case 0x00e5: { const n = c.u16(); for (let i = 0; i < n && c.left >= 8; i++) sh.merges.push(range8(c)); break; }
         case 0x01b8: { const l = readHyperlink(c); if (l) sh.links.push(l); break; }

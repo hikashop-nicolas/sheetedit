@@ -68,8 +68,11 @@ export interface WorkbookProtection {
   password?: ProtectionPassword;
 }
 
-/** A sheet with no cells of its own to edit (a chart, dialog or kept sheet): read-only throughout. */
-export const isGridless = (sheet: Sheet | undefined): boolean => !!(sheet?.chartSheet || sheet?.dialogSheet || sheet?.noCells);
+/** A sheet with no cells of its own to edit (a chart, dialog, macro or kept sheet): read-only throughout. */
+export const isGridless = (sheet: Sheet | undefined): boolean => !!(sheet?.chartSheet || sheet?.dialogSheet || sheet?.noCells || sheet?.macroSheet);
+
+/** The i18n key that says why a gridless sheet refuses an edit. */
+export const gridlessMessage = (sheet: Sheet | undefined): string => (sheet?.macroSheet ? "macroSheetReadOnly" : "noCellsSheet");
 
 /** Whether `flag`'s action is blocked right now: only while the sheet is actually protected. */
 export function isBlocked(sheet: Sheet | undefined, flag: SheetLock): boolean {

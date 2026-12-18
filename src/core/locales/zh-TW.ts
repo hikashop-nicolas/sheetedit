@@ -568,6 +568,7 @@ const zhTW: Record<string, string> = {
   noteNew: "新附註",
   xlsKeepsOlePictures: "此 .xls 包含 {n} 個內嵌物件：儲存時，每個物件僅保留其圖片。",
   noCellsSheet: "此工作表沒有可編輯的儲存格。",
+  macroSheetReadOnly: "這是 Excel 4.0 巨集表：以唯讀方式顯示，其中的公式永遠不會執行。",
 };
 
 export default zhTW;

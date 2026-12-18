@@ -786,7 +786,8 @@ export function writeXlsx(wb: Workbook): void {
   writeXlsxDefinedNames(wb); // persist workbook-level defined names
   writeXlsxTheme(wb); // persist a theme switch into xl/theme/theme1.xml
   for (const sheet of wb.sheets) {
-    if (!sheet.doc || !sheet.sheetData) continue;
+    // A macro sheet's part goes back as it was read.
+    if (!sheet.doc || !sheet.sheetData || sheet.macroSheet) continue;
     // Typed dates/percents adopted a number format in the model; persist it to
     // styles.xml for edited cells (a read-side default on untouched cells stays
     // model-only so their XML is not rewritten).

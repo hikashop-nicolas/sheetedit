@@ -568,6 +568,7 @@ const bg: Record<string, string> = {
   noteNew: "Нова бележка",
   xlsKeepsOlePictures: "Този .xls съдържа вградени обекти ({n}): при записване от всеки се запазва само картината му.",
   noCellsSheet: "Този лист няма клетки за редактиране.",
+  macroSheetReadOnly: "Това е лист с макроси на Excel 4.0: показва се само за четене и формулите му никога не се изпълняват.",
 };
 
 export default bg;

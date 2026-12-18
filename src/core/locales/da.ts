@@ -568,6 +568,7 @@ const da: Record<string, string> = {
   noteNew: "Ny note",
   xlsKeepsOlePictures: "Denne .xls-fil indeholder {n} indlejrede objekter: når du gemmer, bevares hvert kun som sit billede.",
   noCellsSheet: "Dette ark har ingen celler, der kan redigeres.",
+  macroSheetReadOnly: "Dette er et Excel 4.0-makroark: det vises skrivebeskyttet, og dets formler køres aldrig.",
 };
 
 export default da;

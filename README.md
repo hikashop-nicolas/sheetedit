@@ -410,6 +410,17 @@ show one macro and run another), and only an engine that compiles the source can
 still works. There is no Excel on the machine this was built on, and Excel is stricter, so this
 raises the confidence rather than settling it.
 
+### Excel 4.0 macro sheets
+
+An Excel 4.0 (XLM) macro sheet, from `.xlsx`/`.xlsm`, `.xlsb` or `.xls`, opens as a tab showing its
+cells: the values the file stored and the formulas as text (`=ALERT("Hi")`, `=FORMULA(...)`, every
+command equivalent of [MS-XLS] Cetab). It is **read-only** and **nothing on it is ever evaluated**:
+XLM is a known malware vehicle, so the recalculation engine skips the sheet, and a formula on
+another sheet that reads it keeps the result the file stored. In `.xlsx` and `.xlsb` the macro
+sheet's part is written back byte for byte. A `.xls` is rebuilt as a whole on save, so its macro
+sheets are written again as macro sheets (BOF and BOUNDSHEET kind, INTL for an international one)
+with each formula re-encoded from its text into the same tokens.
+
 ## Hidden sheets
 
 A sheet the workbook hides draws no tab, in either format, and can be hidden or shown from the tab
@@ -654,7 +665,9 @@ as it is.
   data validation, autofilter, sparklines, slicers, pivot caches and the like) are written back
   in their original place when their sheet is rebuilt, and are not offered for authoring while a
   `.xlsb` is open (`capabilitiesOf(wb)`). Chart sheets, macro sheets and dialog sheets are kept
-  as they were and show as empty tabs; the editor names them through `editor.saveWarnings()`.
+  as they were; chart and dialog sheets show as empty tabs, macro sheets show their cells
+  read-only (see [Excel 4.0 macro sheets](#excel-40-macro-sheets)), and the editor names them
+  through `editor.saveWarnings()`.
 - **Changed on save**: a rebuilt sheet loses its binary index part (an optional lookup Excel
   rebuilds), and a workbook whose formulas changed drops its calculation chain and asks Excel to
   recalculate on open. Structured table references (`Table1[Col]`) are not decoded or encoded:

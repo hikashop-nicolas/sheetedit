@@ -199,6 +199,9 @@ export interface XlsSheet {
   dialog?: boolean;
   /** A chart sheet: its one chart fills the sheet. */
   chartSheet?: XlsChart;
+  /** An Excel 4.0 macro sheet (BOUNDSHEET dt 1), international when its substream has INTL. */
+  macro?: boolean;
+  intl?: boolean;
 }
 
 export interface XlsName {

@@ -568,6 +568,7 @@ const fa: Record<string, string> = {
   noteNew: "یادداشت جدید",
   xlsKeepsOlePictures: "این فایل ‎.xls شامل {n} شیء جاسازی‌شده است: هنگام ذخیره، از هرکدام فقط تصویرش نگه داشته می‌شود.",
   noCellsSheet: "این برگه خانه‌ای برای ویرایش ندارد.",
+  macroSheetReadOnly: "این یک برگه ماکرو Excel 4.0 است: فقط‌خواندنی نمایش داده می‌شود و فرمول‌های آن هرگز اجرا نمی‌شوند.",
 };
 
 export default fa;

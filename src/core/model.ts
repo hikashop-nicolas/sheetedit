@@ -323,6 +323,11 @@ export interface Sheet {
   chartSheet?: boolean;
   /** An Excel 5 dialog sheet (xls WSBOOL fDialog): its frame and controls are drawing objects. */
   dialogSheet?: boolean;
+  /** An Excel 4.0 (XLM) macro sheet: its cells are shown as the file stored them, never edited,
+      and its formulas are never evaluated. The part is written back as it was read. */
+  macroSheet?: boolean;
+  /** An international macro sheet (xlsx intlsheet, xls INTL record). */
+  macroIntl?: boolean;
   /** No cells a save could keep: an xlsx chart or dialog sheet, an .xlsb sheet kept as it is,
       or a tab whose part is missing. The grid is shown read-only. */
   noCells?: boolean;

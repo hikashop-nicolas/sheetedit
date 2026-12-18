@@ -313,8 +313,9 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
       rs.bytes(writeChartStream(sheetChart, chartEnv(si), { w: w * 0.75, h: h * 0.75 }, { sheet: true, codeName: s.codeName, objects: chartObjects(sheetChart) }));
       return { rs, indexAt: -1, dbcells: [], defColAt: 0 };
     }
-    const env = envFor(si);
-    rs.rec(0x0809, body().u16(0x0600).u16(0x0010).u16(0x0dbb).u16(0x07cc).u32(0x000100c1).u32(0x00000006));
+    // A macro sheet: BOF dt 0x40, and its command-equivalent formulas compile.
+    const env = { ...envFor(si), macro: !!s.macroSheet };
+    rs.rec(0x0809, body().u16(0x0600).u16(s.macroSheet ? 0x0040 : 0x0010).u16(0x0dbb).u16(0x07cc).u32(0x000100c1).u32(0x00000006));
     // Cells, grouped by row.
     const rows = new Map<number, Cell[]>();
     let maxR = -1, maxC = -1, minR = MAX_ROWS, minC = MAX_COLS;
@@ -350,6 +351,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     // INDEX, sized now and filled in once the sheet's position in the stream is known.
     const indexAt = rs.len + 4;
     rs.rec(0x020b, body().u32(0).u32(maxR < 0 ? 0 : minR).u32(maxR + 1).u32(0).zeros(4 * blocks.size));
+    if (s.macroSheet && s.macroIntl) rs.rec(0x0061, body().u16(0)); // INTL
     rs.rec(0x000d, body().u16(1)); // CALCMODE
     rs.rec(0x000c, body().u16(100));
     rs.rec(0x000f, body().u16(1));
@@ -1102,7 +1104,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
   sheets.forEach((s) => {
     boundAt.push(g.len + 4);
     const name = s.name.replace(/[\\/?*[\]:]/g, "_").slice(0, 255) || "Sheet";
-    g.rec(0x0085, body().u32(0).u8(s.visibility === "hidden" ? 1 : s.visibility === "veryHidden" ? 2 : 0).u8(s.chartSheet && s.charts?.length ? 2 : 0).str8(name));
+    g.rec(0x0085, body().u32(0).u8(s.visibility === "hidden" ? 1 : s.visibility === "veryHidden" ? 2 : 0).u8(s.chartSheet && s.charts?.length ? 2 : s.macroSheet ? 1 : 0).str8(name));
   });
   g.rec(0x008c, body().u16(1).u16(1));
   if (names.length || xtis.length) {

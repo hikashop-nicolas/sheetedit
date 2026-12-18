@@ -591,6 +591,7 @@ const en: Dict = {
   noteNew: "New note",
   xlsKeepsOlePictures: "This .xls contains {n} embedded object(s): when you save, each one is kept as its picture only.",
   noCellsSheet: "This sheet has no cells to edit.",
+  macroSheetReadOnly: "This is an Excel 4.0 macro sheet: it is shown read-only and its formulas are never run.",
 };
 
 const fr: Dict = {
@@ -1163,6 +1164,7 @@ const fr: Dict = {
   noteNew: "Nouvelle note",
   xlsKeepsOlePictures: "Ce fichier .xls contient {n} objet(s) incorporé(s) : à l'enregistrement, chacun n'est conservé que sous forme d'image.",
   noCellsSheet: "Cette feuille n'a pas de cellules à modifier.",
+  macroSheetReadOnly: "Ceci est une feuille macro Excel 4.0 : elle est affichée en lecture seule et ses formules ne sont jamais exécutées.",
 };
 
 const ja: Dict = {
@@ -1735,6 +1737,7 @@ const ja: Dict = {
   noteNew: "新しいメモ",
   xlsKeepsOlePictures: "この .xls には埋め込みオブジェクトが {n} 個あります。保存すると、それぞれ画像としてのみ保持されます。",
   noCellsSheet: "このシートには編集できるセルがありません。",
+  macroSheetReadOnly: "これは Excel 4.0 マクロシートです。読み取り専用で表示され、数式は一切実行されません。",
 };
 
 const es: Dict = {
@@ -2307,6 +2310,7 @@ const es: Dict = {
   noteNew: "Nueva nota",
   xlsKeepsOlePictures: "Este .xls contiene {n} objeto(s) incrustado(s): al guardar, cada uno se conserva solo como su imagen.",
   noCellsSheet: "Esta hoja no tiene celdas que editar.",
+  macroSheetReadOnly: "Esta es una hoja de macros de Excel 4.0: se muestra de solo lectura y sus fórmulas nunca se ejecutan.",
 };
 
 const de: Dict = {
@@ -2879,6 +2883,7 @@ const de: Dict = {
   noteNew: "Neue Notiz",
   xlsKeepsOlePictures: "Diese .xls enthält {n} eingebettete(s) Objekt(e): Beim Speichern bleibt von jedem nur sein Bild erhalten.",
   noCellsSheet: "Dieses Blatt hat keine Zellen zum Bearbeiten.",
+  macroSheetReadOnly: "Dies ist ein Excel 4.0-Makroblatt: Es wird schreibgeschützt angezeigt, und seine Formeln werden nie ausgeführt.",
 };
 
 const pt: Dict = {
@@ -3451,6 +3456,7 @@ const pt: Dict = {
   noteNew: "Nova nota",
   xlsKeepsOlePictures: "Este .xls contém {n} objeto(s) incorporado(s): ao salvar, cada um é mantido apenas como sua imagem.",
   noCellsSheet: "Esta folha não tem células para editar.",
+  macroSheetReadOnly: "Esta é uma folha de macros do Excel 4.0: é mostrada só de leitura e as suas fórmulas nunca são executadas.",
 };
 
 const ru: Dict = {
@@ -4023,6 +4029,7 @@ const ru: Dict = {
   noteNew: "Новая заметка",
   xlsKeepsOlePictures: "Этот .xls содержит внедрённые объекты ({n}): при сохранении от каждого остаётся только его изображение.",
   noCellsSheet: "На этом листе нет ячеек для редактирования.",
+  macroSheetReadOnly: "Это лист макросов Excel 4.0: он показан только для чтения, а его формулы никогда не выполняются.",
 };
 
 const zh: Dict = {
@@ -4595,6 +4602,7 @@ const zh: Dict = {
   noteNew: "新备注",
   xlsKeepsOlePictures: "此 .xls 包含 {n} 个嵌入对象：保存时，每个对象仅保留其图片。",
   noCellsSheet: "此工作表没有可编辑的单元格。",
+  macroSheetReadOnly: "这是 Excel 4.0 宏表：以只读方式显示，其中的公式永远不会运行。",
 };
 
 const it: Dict = {
@@ -5167,6 +5175,7 @@ const it: Dict = {
   noteNew: "Nuova nota",
   xlsKeepsOlePictures: "Questo .xls contiene {n} oggetto/i incorporato/i: al salvataggio, di ciascuno viene mantenuta solo l'immagine.",
   noCellsSheet: "Questo foglio non ha celle da modificare.",
+  macroSheetReadOnly: "Questo è un foglio macro di Excel 4.0: è mostrato in sola lettura e le sue formule non vengono mai eseguite.",
 };
 
 const pl: Dict = {
@@ -5739,6 +5748,7 @@ const pl: Dict = {
   noteNew: "Nowa notatka",
   xlsKeepsOlePictures: "Ten plik .xls zawiera osadzone obiekty ({n}): przy zapisie z każdego zostaje tylko jego obraz.",
   noCellsSheet: "Ten arkusz nie ma komórek do edycji.",
+  macroSheetReadOnly: "To jest arkusz makr programu Excel 4.0: jest wyświetlany tylko do odczytu, a jego formuły nigdy nie są uruchamiane.",
 };
 
 const ko: Dict = {
@@ -6311,6 +6321,7 @@ const ko: Dict = {
   noteNew: "새 메모",
   xlsKeepsOlePictures: "이 .xls에는 포함된 개체가 {n}개 있습니다. 저장하면 각 개체는 그림으로만 유지됩니다.",
   noCellsSheet: "이 시트에는 편집할 셀이 없습니다.",
+  macroSheetReadOnly: "Excel 4.0 매크로 시트입니다. 읽기 전용으로 표시되며 수식은 절대 실행되지 않습니다.",
 };
 
 const tr: Dict = {
@@ -6883,6 +6894,7 @@ const tr: Dict = {
   noteNew: "Yeni not",
   xlsKeepsOlePictures: "Bu .xls dosyasında {n} gömülü nesne var: kaydettiğinizde her biri yalnızca resmi olarak korunur.",
   noCellsSheet: "Bu sayfada düzenlenecek hücre yok.",
+  macroSheetReadOnly: "Bu bir Excel 4.0 makro sayfasıdır: salt okunur gösterilir ve formülleri asla çalıştırılmaz.",
 };
 
 const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, he, ar, fa, "zh-TW": zhTW };

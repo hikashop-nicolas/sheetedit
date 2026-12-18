@@ -1,7 +1,7 @@
 // BIFF12 formula tokens ([MS-XLSB] 2.2.2, 2.5.97) to and from the A1 text the xlsx side stores.
 // The token set is BIFF8's with wider operands: 4-byte rows, 14-bit columns, UTF-16 strings.
 import { colToLetters, lettersToCol } from "../../core/model";
-import { FTAB, FTAB_ARGC, ftabIndex } from "../xls/ftab";
+import { CETAB, FTAB, FTAB_ARGC, ftabIndex } from "../xls/ftab";
 import { PARAMS, REF_RESULT, VOLATILE, parse, tokenize, type Ctx, type Node } from "../xls/formula-write";
 import { Rd } from "./records";
 
@@ -122,8 +122,9 @@ function decode(rgce: Uint8Array, rgcb: Uint8Array, env: DecodeEnv): string {
         switch (base) {
           case 0x20: c.skip(14); st.push(readArray(extra)); break;
           case 0x21: case 0x22: {
-            let argc: number, iftab: number;
-            if (base === 0x22) { argc = c.u8() & 0x7f; iftab = c.u16() & 0x7fff; }
+            let argc: number, iftab: number, ce = false;
+            // fCeFunc: a macro sheet's command equivalent (ALERT, FORMULA...).
+            if (base === 0x22) { argc = c.u8() & 0x7f; const tab = c.u16(); ce = (tab & 0x8000) !== 0; iftab = tab & 0x7fff; }
             else {
               iftab = c.u16();
               const n = FTAB_ARGC.get(iftab);
@@ -132,7 +133,11 @@ function decode(rgce: Uint8Array, rgcb: Uint8Array, env: DecodeEnv): string {
             }
             const args: string[] = [];
             for (let i = 0; i < argc; i++) args.unshift(pop());
-            if (iftab === 255) st.push((args.shift() ?? "") + "(" + args.join(",") + ")");
+            if (ce) {
+              const name = CETAB.get(iftab);
+              if (!name) throw new Unsupported("command " + iftab);
+              st.push(name + "(" + args.join(",") + ")");
+            } else if (iftab === 255) st.push((args.shift() ?? "") + "(" + args.join(",") + ")");
             else {
               const name = FTAB[iftab];
               if (!name) throw new Unsupported("func " + iftab);

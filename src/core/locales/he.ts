@@ -568,6 +568,7 @@ const he: Record<string, string> = {
   noteNew: "הערה חדשה",
   xlsKeepsOlePictures: "קובץ ‎.xls זה מכיל {n} אובייקטים מוטבעים: בשמירה, מכל אחד נשמרת רק התמונה שלו.",
   noCellsSheet: "בגיליון זה אין תאים לעריכה.",
+  macroSheetReadOnly: "זהו גיליון מאקרו של Excel 4.0: הוא מוצג לקריאה בלבד והנוסחאות שבו לעולם אינן מופעלות.",
 };
 
 export default he;

@@ -27,7 +27,7 @@ import { columnFilterValues, filterHiddenRows, sortedPositions, sortRange } from
 import { addSheet, renameSheet, deleteSheet, moveSheet, setSheetVisibility, sheetsEditable, visibleSheetCount } from "./sheet-ops";
 import { SHEETEDIT_CSS } from "./ui/styles.generated";
 import { splitsArray } from "./array-member";
-import { SHEET_LOCK_DEFAULTS, canEditRange, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, splitsPivot, type SheetLock, type SheetProtection } from "./protection";
+import { SHEET_LOCK_DEFAULTS, canEditRange, gridlessMessage, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, splitsPivot, type SheetLock, type SheetProtection } from "./protection";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, PAPER_SIZES, toggleBreak, type PrintSetup } from "./print";
 import { BUILTIN_THEMES, setWorkbookTheme } from "./theme";
 import { buildPrintJob, type PrintJob } from "./print-render";
@@ -552,7 +552,7 @@ export function createSheetEditor(
   const sheetAt = () => wb.sheets[active];
   /** Why cells of this rectangle cannot change: no cells, a locked cell, part of an array or a pivot table. */
   const editRefusal = (sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }, formula = false): string | null =>
-    isGridless(sheet) ? "noCellsSheet" : !canEditRange(sheet, g) ? "protectedCell" : splitsArray(sheet, g, formula) ? "arrayPartEdit" : splitsPivot(sheet, g) ? "pivotPart" : null;
+    isGridless(sheet) ? gridlessMessage(sheet) : !canEditRange(sheet, g) ? "protectedCell" : splitsArray(sheet, g, formula) ? "arrayPartEdit" : splitsPivot(sheet, g) ? "pivotPart" : null;
   /** Cell edits: refused with the reason editRefusal gives. A formula may re-enter an array at its anchor. */
   const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }, formula = false): boolean => {
     const why = editRefusal(sheetAt(), g, formula);
@@ -561,7 +561,7 @@ export function createSheetEditor(
   const allowCellEdit = (r: number, c: number, formula = false): boolean => allowRangeEdit({ r1: r, c1: c, r2: r, c2: c }, formula);
   /** Non-cell actions gated by one of the sheet's per-action flags. */
   const allowAction = (flag: SheetLock, message = "protectedSheet"): boolean =>
-    allow(!isBlocked(sheetAt(), flag), isGridless(sheetAt()) ? "noCellsSheet" : message);
+    allow(!isBlocked(sheetAt(), flag), isGridless(sheetAt()) ? gridlessMessage(sheetAt()) : message);
 
   // --- formula bar + range picking state -------------------------------------
   let activeCell: { r: number; c: number } | null = null;
@@ -5094,7 +5094,7 @@ export function createSheetEditor(
         input.title = t("protectedCell");
       } else if (sheetGridless) {
         input.readOnly = true;
-        input.title = t("noCellsSheet");
+        input.title = t(gridlessMessage(sheet));
       }
       if (cell?.calcFailed) {
         td.classList.add("sheetedit-calcerr");
@@ -6261,7 +6261,7 @@ export function createSheetEditor(
     totalCols = Math.min(caps.maxCols, Math.max(COLS_MIN, sheet.maxCol + 2, drawn.cols) + extraCols);
     renderedRows = totalRows;
     renderedCols = totalCols;
-    condVisuals = sheet.condFormats?.length ? computeCondVisuals(sheet, { evaluator: makeFormulaEvaluator(wb), sheetName: sheet.name }, dateToSerial(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate())) : new Map();
+    condVisuals = sheet.condFormats?.length && !sheet.macroSheet ? computeCondVisuals(sheet, { evaluator: makeFormulaEvaluator(wb), sheetName: sheet.name }, dateToSerial(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate())) : new Map();
     sparkAt = new Map();
     for (const sp of sheet.sparklines ?? []) sparkAt.set(key(sp.host.r, sp.host.c), sp);
     brkRows = new Set(sheet.printSetup?.rowBreaks ?? []);

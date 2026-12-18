@@ -1053,6 +1053,12 @@ export function xlsbToXlsx(input: Record<string, Uint8Array>): { files: Record<s
       if (xr) { hiddenRels.set(rid, xr.target); xr.target = fake; }
       else { hiddenRels.set(rid, ""); wbXmlRels.push({ id: rid, type: REL_WORKSHEET, target: fake, mode: "" }); }
     };
+    // A macro sheet holds a worksheet's records: shown read-only from a transcoded copy, saved as it was.
+    if (rel && bin && /\/xl(?:Intl)?Macrosheet$/i.test(rel.type) && /\.bin$/i.test(path ?? "")) {
+      keep();
+      try { files[`xl/xlsbKept/${encodeURIComponent(rid)}.xml`] = strToU8(readSheet(bin, ctx).xml); } catch { /* shown empty */ }
+      return;
+    }
     if (!rel || !path || !bin || !rel.type.endsWith("/worksheet") || !/\.bin$/i.test(path)) { keep(); return; }
     let out: SheetOut;
     try {

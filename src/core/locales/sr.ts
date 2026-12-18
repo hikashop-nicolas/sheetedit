@@ -568,6 +568,7 @@ const sr: Record<string, string> = {
   noteNew: "Нова белешка",
   xlsKeepsOlePictures: "Овај .xls садржи уграђене објекте ({n}): при чувању од сваког остаје само његова слика.",
   noCellsSheet: "Овај лист нема ћелије за уређивање.",
+  macroSheetReadOnly: "Ово је лист макроа програма Excel 4.0: приказан је само за читање и његове формуле се никада не покрећу.",
 };
 
 export default sr;

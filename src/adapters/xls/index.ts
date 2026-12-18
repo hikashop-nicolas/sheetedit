@@ -68,6 +68,7 @@ export function readXls(bytes: Uint8Array, opts: XlsReadOptions & { lazySheets?:
       sheet.hideGridLines = true;
     }
     if (s.dialog) sheet.dialogSheet = true;
+    if (s.macro) { sheet.macroSheet = true; if (s.intl) sheet.macroIntl = true; }
     for (const c of s.chartObjs) { const m = xlsChartModel(c, s, `chart-${charts.length + 1}`); if (m) charts.push(m); }
     autoTitles[i]!.forEach((t, k) => { if (t && charts[k]) charts[k]!.title = charts[k]!.autoTitle = t; });
     if (charts.length) sheet.charts = charts;

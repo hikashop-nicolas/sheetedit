@@ -441,7 +441,13 @@ export function readXlsx(files: Record<string, Uint8Array>, opts: { lazySheets?:
     if (state === "hidden") sheet.visibility = "hidden";
     else if (state === "veryhidden") sheet.visibility = "veryHidden";
     // A chart or dialog sheet, or a tab whose part is missing, has no cells a save could keep.
-    if (!wsFile || /\/(?:chartsheet|dialogsheet)$/.test((rid && relTypes.get(rid)) || "")) sheet.noCells = true;
+    const relType = (rid && relTypes.get(rid)) || "";
+    if (!wsFile || /\/(?:chartsheet|dialogsheet)$/.test(relType)) sheet.noCells = true;
+    // An Excel 4.0 macro sheet (<xm:macrosheet>): its cells show, read-only and never evaluated.
+    else if (/\/xl(?:Intl)?Macrosheet$/i.test(relType)) {
+      sheet.macroSheet = true;
+      if (/Intl/i.test(relType)) sheet.macroIntl = true;
+    }
     const index = n - 1;
     const load = (): void => {
       if (wsFile) loadXlsxSheetPart(sheet, wsFile, ctx);

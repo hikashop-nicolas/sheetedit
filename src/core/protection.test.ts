@@ -179,6 +179,23 @@ describe("sheets with no cells of their own", () => {
   });
 });
 
+describe("Excel 4.0 macro sheets", () => {
+  const MACRO = { type: "xlMacrosheet", target: "macrosheets/sheet1.xml", xml: `<xm:macrosheet xmlns="${MAIN}" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><sheetData><row r="1"><c r="A1"><f>ALERT("hi")</f><v>1</v></c></row></sheetData></xm:macrosheet>` };
+
+  it("shows the macro sheet's formulas read-only and says why a write is refused", async () => {
+    const { host, ed } = await mount(bookWith(MACRO, DATA));
+    expect(inputAt(host, "1:1").readOnly).toBe(true);
+    expect(inputAt(host, "1:1").title).toBe("This is an Excel 4.0 macro sheet: it is shown read-only and its formulas are never run.");
+    ed.setCellValue("A1", "typed");
+    await frame();
+    expect(ed.getCellValue("A1")).toBe("1");
+    expect(noticeOf(host).hidden).toBe(false);
+    expect(noticeOf(host).textContent).toBe("This is an Excel 4.0 macro sheet: it is shown read-only and its formulas are never run.");
+    ed.destroy();
+    host.remove();
+  });
+});
+
 describe("array formulas", () => {
   const ARRAY = `<row r="1"><c r="A1"><f t="array" ref="A1:A2">B1:B2*2</f><v>2</v></c><c r="B1"><v>1</v></c><c r="C1"><f t="array" ref="C1">B1+1</f><v>2</v></c></row><row r="2"><c r="A2"><v>4</v></c><c r="B2"><v>2</v></c></row>`;
 

@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { getCell, type Workbook } from "../../core/model";
 import { loadSheet } from "../../core/lazy-sheet";
@@ -6,7 +6,7 @@ import { readWorkbook, setCellInput, writeWorkbook } from "../../core/workbook";
 import { capabilitiesOf } from "../../core/capabilities";
 import { buildXlsb } from "./fixture";
 import { compileFormula, decodeFormula, type CompileEnv, type DecodeEnv } from "./formula";
-import { readRecords, T } from "./records";
+import { readRecords, T, Wr } from "./records";
 import { xlsbSaveWarnings } from ".";
 
 const open = (bytes: Uint8Array): Workbook => {
@@ -189,5 +189,40 @@ describe("BIFF12 formula tokens", () => {
   for (const f of cases) it(f, () => {
     const t = compileFormula(f, cenv);
     expect(decodeFormula(t.rgce, t.rgcb, denv)).toBe(f);
+  });
+});
+
+describe("xlsb macro sheets", () => {
+  // The fixture with its "Other" sheet made an Excel 4.0 macro sheet holding =ALERT("x") over a cached 7.
+  const withMacroSheet = (): Uint8Array => {
+    const files = unzipSync(buildXlsb());
+    const rgce = [0x17, 1, 0, 0x78, 0, 0x42, 1, 0x76, 0x80]; // "x", PtgFuncVar ALERT (fCeFunc)
+    const row = new Wr().u32(0).u32(0).u16(300).u8(0).u8(0).u8(0).u32(1).u32(0).u32(0);
+    const cell = new Wr().u32(0).u32(0).f64(7).u16(0).u32(rgce.length).bytes(new Uint8Array(rgce)).u32(0);
+    const sheet = new Wr().rec(T.BeginSheet).rec(T.BeginSheetData).rec(T.RowHdr, row).rec(T.FmlaNum, cell).rec(T.EndSheetData).rec(T.EndSheet).out();
+    delete files["xl/worksheets/sheet2.bin"];
+    files["xl/macrosheets/sheet1.bin"] = sheet;
+    const swap = (p: string, from: string, to: string): void => { files[p] = strToU8(strFromU8(files[p]!).replace(from, to)); };
+    swap("xl/_rels/workbook.bin.rels", 'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.bin"',
+      'Type="http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet" Target="macrosheets/sheet1.bin"');
+    swap("[Content_Types].xml", '<Override PartName="/xl/worksheets/sheet2.bin" ContentType="application/vnd.ms-excel.worksheet"/>',
+      '<Override PartName="/xl/macrosheets/sheet1.bin" ContentType="application/vnd.ms-excel.macrosheet"/>');
+    return zipSync(files);
+  };
+
+  it("shows a macro sheet's cells read-only and keeps its part byte for byte", () => {
+    const src = withMacroSheet();
+    const wb = open(src);
+    const macro = wb.sheets[1]!;
+    expect(macro.macroSheet).toBe(true);
+    expect(getCell(macro, 1, 1)?.formula).toBe('ALERT("x")');
+    expect(getCell(macro, 1, 1)?.value).toBe("7");
+    setCellInput(wb.sheets[0]!, 12, 1, "edited");
+    const out = unzipSync(writeWorkbook(wb));
+    expect(out["xl/macrosheets/sheet1.bin"]).toEqual(unzipSync(src)["xl/macrosheets/sheet1.bin"]);
+    expect(Object.keys(out).some((k) => k.startsWith("xl/xlsbKept/"))).toBe(false);
+    const back = open(zipSync(out));
+    expect(back.sheets[1]!.macroSheet).toBe(true);
+    expect(at(back, 0, "A12")?.value).toBe("edited");
   });
 });
