@@ -40,6 +40,8 @@ const zhTW: Record<string, string> = {
   xlsDropsChartDrawings: "放置在圖表上的 {n} 個繪圖物件在儲存時將被省略。",
   xlsDropsSheets: "這些工作表無法保留，儲存時將被省略：{names}。",
   xlsShapeStandIn: "{n} 個圖案在 Excel 97-2003 中沒有對應圖案，將儲存為最接近的圖案。",
+  xlsbKeepsSheets: "這些工作表會原樣保留，但在此處對其所做的變更不會儲存：{names}。",
+  xlsbFormulasAsValues: "此 .xlsb 中有 {n} 個公式無法讀取：會顯示上次的結果，並在您編輯的工作表中儲存為值。",
   xlsChartCombo: "某個圖表混合了 .xls 無法組合的圖表類型：這些數列將以圖表的主要類型儲存。",
   xlsChartErrorBars: "自訂誤差線數值無法儲存在 .xls 中，儲存時這些誤差線將被省略。",
   xlsNoticeClose: "關閉",

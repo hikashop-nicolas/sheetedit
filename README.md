@@ -2,7 +2,7 @@
 
 A standalone, framework-agnostic, client-side **spreadsheet editor** for `.xlsx`
 (OOXML) and `.ods` (OpenDocument), which also opens and saves legacy Excel `.xls` (see
-[Legacy Excel](#legacy-excel-xls)). Both are zips of XML; sheetedit reads the cells
+[Legacy Excel](#legacy-excel-xls)) and Excel binary `.xlsb` (see [Excel binary](#excel-binary-xlsb)). Both are zips of XML; sheetedit reads the cells
 into an editable grid, **preserves formulas and recalculates** them as you edit, and
 exports a valid workbook, **keeping styles, number formats, charts, pivot tables and other
 sheets** intact. No server, no upload.
@@ -588,6 +588,39 @@ and the writer rebuilds a BIFF8 compound file from the model on save.
   a drawing group. The editor shows which of these the open file has, in a bar above the grid, and
   `editor.saveWarnings()` returns the same sentences, plus the closest-form notes above for what
   was edited, for a host to confirm before saving.
+
+## Excel binary (.xlsb)
+
+Excel binary workbooks (BIFF12) open with the full editor and save back as `.xlsb`. The package is
+the same zip as an `.xlsx`, but the workbook, sheets, shared strings, styles and comments are
+binary record streams. The reader turns those parts into the xlsx XML the rest of sheetedit works
+on; on save, a part that was not changed is written back byte for byte, and a changed one is
+rebuilt as BIFF12 records. Every other part (drawings, charts, pictures, VBA, custom XML) is kept
+as it is.
+
+- **Read and written**: numbers, strings, booleans and errors, shared strings and rich text runs,
+  formulas (functions including the `_xlfn.` ones, 3D references, defined names, external names,
+  array constants, unions and intersections) with their cached results, shared formulas (expanded
+  to each cell) and array formulas, fonts, number formats, fills, borders, alignment and
+  protection flags, column widths, row heights, hidden rows and columns, outline levels, merges,
+  hyperlinks with their tips, defined names and sheet-scoped ones, freeze panes, selection, tab
+  colour, gridlines, sheet protection with its password hash, margins, page setup, headers and
+  footers, and notes. The 1904 date system is kept, with date cells shifted on the way in and out.
+- **Kept but not edited**: the records the writer does not model (tables, conditional formats,
+  data validation, autofilter, sparklines, slicers, pivot caches and the like) are written back
+  in their original place when their sheet is rebuilt, and are not offered for authoring while a
+  `.xlsb` is open (`capabilitiesOf(wb)`). Chart sheets, macro sheets and dialog sheets are kept
+  as they were and show as empty tabs; the editor names them through `editor.saveWarnings()`.
+- **Changed on save**: a rebuilt sheet loses its binary index part (an optional lookup Excel
+  rebuilds), and a workbook whose formulas changed drops its calculation chain and asks Excel to
+  recalculate on open. Structured table references (`Table1[Col]`) are not decoded or encoded:
+  such a formula read from the file shows its cached result and stays intact while its sheet is
+  untouched, but is saved as its value once the sheet is edited (`editor.saveWarnings()` says how
+  many), and one typed in the editor is saved as its value.
+- **Not supported**: encrypted `.xlsb` files (they fail with a clear error), and Power Query.
+  Nothing here is checked against Excel itself: the record layouts come from the published
+  [MS-XLSB] specification, and a local corpus of real files is checked by re-reading the saved
+  files and by converting both the original and the saved file with LibreOffice.
 
 ## HTML and Excel 2003 XML exports
 

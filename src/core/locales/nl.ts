@@ -40,6 +40,8 @@ const nl: Record<string, string> = {
   xlsDropsChartDrawings: "{n} tekenobject(en) op grafieken worden bij opslaan weggelaten.",
   xlsDropsSheets: "Deze werkbladen kunnen niet behouden worden en worden bij opslaan weggelaten: {names}.",
   xlsShapeStandIn: "{n} vorm(en) hebben geen equivalent in Excel 97-2003 en worden als de meest gelijkende vorm opgeslagen.",
+  xlsbKeepsSheets: "Deze bladen blijven zoals ze zijn, maar wijzigingen die u hier aanbrengt worden niet opgeslagen: {names}.",
+  xlsbFormulasAsValues: "{n} formule(s) in dit .xlsb-bestand konden niet worden gelezen: ze tonen hun laatste resultaat en worden in een bewerkt blad als waarden opgeslagen.",
   xlsChartCombo: "Een grafiek combineert grafiektypen die een .xls niet kan combineren: die reeksen worden als het hoofdtype van de grafiek opgeslagen.",
   xlsChartErrorBars: "Aangepaste waarden voor foutbalken kunnen niet in een .xls worden opgeslagen: die foutbalken worden bij opslaan weggelaten.",
   xlsNoticeClose: "Sluiten",

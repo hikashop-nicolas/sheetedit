@@ -40,6 +40,8 @@ const cs: Record<string, string> = {
   xlsDropsChartDrawings: "Kreslené objekty umístěné na grafech ({n}) budou při uložení vynechány.",
   xlsDropsSheets: "Tyto listy nelze zachovat a při uložení budou vynechány: {names}.",
   xlsShapeStandIn: "Tvary ({n}) nemají ekvivalent v Excel 97-2003 a uloží se jako nejbližší tvar.",
+  xlsbKeepsSheets: "Tyto listy se zachovají beze změny, ale úpravy, které v nich zde provedete, se neuloží: {names}.",
+  xlsbFormulasAsValues: "Vzorce ({n}) v tomto souboru .xlsb nelze přečíst: zobrazují poslední výsledek a v upraveném listu se uloží jako hodnoty.",
   xlsChartCombo: "Graf kombinuje typy grafů, které .xls nedokáže spojit: tyto řady se uloží jako hlavní typ grafu.",
   xlsChartErrorBars: "Vlastní hodnoty chybových úseček nelze uložit do .xls: tyto chybové úsečky budou při uložení vynechány.",
   xlsNoticeClose: "Zavřít",

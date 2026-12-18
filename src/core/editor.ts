@@ -66,6 +66,7 @@ import { deleteImage, imagesInsertable, insertImage } from "./image-ops";
 import { createTable, deleteTable, freeTableName, readTables, tablesAuthorable, updateTable } from "./table-ops";
 import { unzipAsync } from "./zip";
 import { looksLikeXls, XlsPasswordError, xlsCanWrite, xlsPasswordState, xlsSaveWarnings } from "../adapters/xls";
+import { xlsbSaveWarnings } from "../adapters/xlsb";
 import { importedSaveNotice, setSaveFormat as setWorkbookSaveFormat } from "../adapters/tabular";
 import { deleteXlsxShape, flagXlsxPivotRefresh, reorderXlsxShape, setXlsxAutoFilter, setXlsxCellNumFmt, setXlsxCellStyle, setXlsxColWidth, setXlsxMerge, setXlsxRowHeight, setXlsxRowHidden, setXlsxSparkline } from "../adapters/xlsx";
 // ---------------------------------------------------------------------------
@@ -656,7 +657,7 @@ export function createSheetEditor(
   if (wb.kind === "csv") wrap.append(toolbar, fxbar.el, gridScroll);
   else wrap.append(toolbar, fxbar.el, gridScroll, tabs);
   // A .xls whose charts or drawings the BIFF8 writer cannot keep says so up front, not on save.
-  const saveWarnings = (): string[] => xlsSaveWarnings(wb).map((w) => t(w.key, { n: w.n ?? 0, names: w.names ?? "" }));
+  const saveWarnings = (): string[] => [...xlsSaveWarnings(wb), ...xlsbSaveWarnings(wb)].map((w) => t(w.key, { n: w.n ?? 0, names: w.names ?? "" }));
   if (saveWarnings().length) {
     const bar = document.createElement("div");
     bar.className = "sheetedit-infobar";

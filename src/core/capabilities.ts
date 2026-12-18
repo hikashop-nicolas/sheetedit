@@ -153,10 +153,27 @@ const XLS: WorkbookCapabilities = {
   maxCols: 256,
 };
 
+// An .xlsb is edited through the xlsx paths and transcoded back to BIFF12 on save. Drawings,
+// charts, pictures and comments are parts it shares with xlsx; what lives in records the writer
+// does not rebuild (tables, pivots, slicers, validation, conditional formats, filters, sparklines,
+// form controls) is kept as read but cannot be authored.
+const XLSB: WorkbookCapabilities = {
+  ...XLSX,
+  sparklines: false,
+  autofilter: false,
+  dataValidation: false,
+  conditionalFormat: false,
+  pivots: false,
+  formControls: false,
+  tables: false,
+  conditionalFormatAdvanced: false,
+  powerQuery: false,
+};
+
 /** The capabilities of a workbook format. CSV (and anything else) supports none of the above. */
-export function capabilitiesFor(kind: Workbook["kind"] | "xls"): WorkbookCapabilities {
-  return kind === "xls" ? XLS : kind === "xlsx" ? XLSX : kind === "ods" ? ODS : NONE;
+export function capabilitiesFor(kind: Workbook["kind"] | "xls" | "xlsb"): WorkbookCapabilities {
+  return kind === "xls" ? XLS : kind === "xlsb" ? XLSB : kind === "xlsx" ? XLSX : kind === "ods" ? ODS : NONE;
 }
 
-/** The capabilities of an open workbook: its kind, or BIFF8's when it came from a .xls. */
-export const capabilitiesOf = (wb: Workbook): WorkbookCapabilities => capabilitiesFor(wb.xls ? "xls" : wb.kind);
+/** The capabilities of an open workbook: its kind, or BIFF8's / BIFF12's when it came from a .xls / .xlsb. */
+export const capabilitiesOf = (wb: Workbook): WorkbookCapabilities => capabilitiesFor(wb.xls ? "xls" : wb.xlsb ? "xlsb" : wb.kind);

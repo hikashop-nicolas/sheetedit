@@ -40,6 +40,8 @@ const sv: Record<string, string> = {
   xlsDropsChartDrawings: "{n} ritobjekt som är placerade på diagram utelämnas när du sparar.",
   xlsDropsSheets: "Dessa blad kan inte behållas och utelämnas när du sparar: {names}.",
   xlsShapeStandIn: "{n} figur(er) saknar motsvarighet i Excel 97-2003 och sparas som den närmaste figuren.",
+  xlsbKeepsSheets: "Dessa blad behålls som de är, men ändringar du gör i dem här sparas inte: {names}.",
+  xlsbFormulasAsValues: "{n} formel/formler i denna .xlsb kunde inte läsas: de visar sitt senaste resultat och sparas som värden i ett blad du redigerar.",
   xlsChartCombo: "Ett diagram blandar diagramtyper som en .xls inte kan kombinera: de dataserierna sparas som diagrammets huvudtyp.",
   xlsChartErrorBars: "Anpassade felstaplar kan inte lagras i en .xls: de felstaplarna utelämnas när du sparar.",
   xlsNoticeClose: "Stäng",

@@ -479,6 +479,8 @@ export interface Workbook {
   protectionDirty?: boolean;
   /** The workbook came from a legacy .xls: it is edited as xlsx parts and saved back as BIFF8. */
   xls?: import("../adapters/xls").XlsSource;
+  /** The workbook came from an .xlsb: it is edited as xlsx parts and saved back as BIFF12. */
+  xlsb?: import("../adapters/xlsb").XlsbSource;
   /** Read from an HTML table or Excel 2003 XML export: that source is never written back, saving
       writes xlsx, or BIFF8 .xls once setSaveFormat(wb, "xls") is called. */
   importedFrom?: "html" | "spreadsheetml";

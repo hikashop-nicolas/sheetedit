@@ -30,7 +30,7 @@ export class CompileError extends Error {}
 
 // Parameter classes per function: one letter per parameter, the last repeating. Unlisted
 // functions take value parameters, except that a reference argument stays a reference.
-const PARAMS: Record<string, string> = {
+export const PARAMS: Record<string, string> = {
   SUM: "R", AVERAGE: "R", MIN: "R", MAX: "R", COUNT: "R", COUNTA: "R", PRODUCT: "R", STDEV: "R", STDEVP: "R", VAR: "R", VARP: "R",
   MEDIAN: "R", MODE: "A", AVEDEV: "R", DEVSQ: "R", GEOMEAN: "R", HARMEAN: "R", SUMSQ: "R", KURT: "R", SKEW: "R", MAXA: "R", MINA: "R",
   AVERAGEA: "R", STDEVA: "R", STDEVPA: "R", VARA: "R", VARPA: "R", AND: "R", OR: "R", NPV: "VR", IRR: "RV", MIRR: "RVV",
@@ -45,13 +45,13 @@ const PARAMS: Record<string, string> = {
   IFERROR: "VV", CONCATENATE: "V", HYPERLINK: "VV", SERIESSUM: "VVVA", MULTINOMIAL: "R", GCD: "R", LCM: "R", XNPV: "VAA", XIRR: "AAV",
 };
 // Functions whose result is a reference (kept in reference class where a reference is wanted).
-const REF_RESULT = new Set(["OFFSET", "INDEX", "INDIRECT", "IF", "CHOOSE"]);
-const VOLATILE = new Set(["RAND", "NOW", "TODAY", "OFFSET", "INDIRECT", "CELL", "INFO", "RANDBETWEEN"]);
+export const REF_RESULT = new Set(["OFFSET", "INDEX", "INDIRECT", "IF", "CHOOSE"]);
+export const VOLATILE = new Set(["RAND", "NOW", "TODAY", "OFFSET", "INDIRECT", "CELL", "INFO", "RANDBETWEEN"]);
 const ERR: Record<string, number> = { "#NULL!": 0x00, "#DIV/0!": 0x07, "#VALUE!": 0x0f, "#REF!": 0x17, "#NAME?": 0x1d, "#NUM!": 0x24, "#N/A": 0x2a, "#GETTING_DATA": 0x2b };
 // Analysis ToolPak functions: BIFF8 calls them through the add-in EXTERNNAME table.
 const ATP = /^(HEX2|DEC2|OCT2|BIN2|IM[A-Z]|COMPLEX$|SERIESSUM$|FACTDOUBLE$|SQRTPI$|QUOTIENT$|DELTA$|GESTEP$|ISEVEN$|ISODD$|MROUND$|ERFC?$|BESSEL|XIRR$|XNPV$|PRICE|YIELD|INTRATE$|RECEIVED$|DISC$|TBILL|DOLLARDE$|DOLLARFR$|NOMINAL$|EFFECT$|CUMPRINC$|CUMIPMT$|EDATE$|EOMONTH$|YEARFRAC$|COUP|DURATION$|MDURATION$|ODD[FL]|RANDBETWEEN$|WEEKNUM$|AMOR|CONVERT$|ACCRINTM?$|WORKDAY$|NETWORKDAYS$|GCD$|MULTINOMIAL$|LCM$|FVSCHEDULE$)/;
 
-type Tok =
+export type Tok =
   | { t: "num"; v: number } | { t: "str"; v: string } | { t: "bool"; v: boolean } | { t: "err"; v: string }
   | { t: "ref"; text: string } | { t: "name"; v: string } | { t: "func"; v: string } | { t: "op"; v: string }
   | { t: "("; } | { t: ")"; } | { t: ","; } | { t: "{"; } | { t: "}"; } | { t: ";" };
@@ -62,7 +62,7 @@ const PREFIX = `(?:(?:${SHEET_Q}|\\[\\d+\\]${SHEET_U}(?::${SHEET_U})?|${SHEET_U}
 const CELL = "\\$?[A-Za-z]{1,3}\\$?\\d+";
 const REF_RE = new RegExp(`^(${PREFIX})?(${CELL}(?::${CELL})?|\\$?[A-Za-z]{1,3}:\\$?[A-Za-z]{1,3}|\\$?\\d+:\\$?\\d+)(?![A-Za-z0-9_(.!])`);
 
-function tokenize(src: string): Tok[] {
+export function tokenize(src: string, bigGrid = false): Tok[] {
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
@@ -103,7 +103,7 @@ function tokenize(src: string): Tok[] {
       continue;
     }
     const ref = REF_RE.exec(rest);
-    if (ref && operandAllowed && inGrid(ref[0])) {
+    if (ref && operandAllowed && inGrid(ref[0], bigGrid)) {
       out.push({ t: "ref", text: ref[0] });
       i += ref[0].length;
       continue;
@@ -127,7 +127,7 @@ function tokenize(src: string): Tok[] {
   return out;
 }
 
-type Node =
+export type Node =
   | { k: "num"; v: number } | { k: "str"; v: string } | { k: "bool"; v: boolean } | { k: "err"; v: string } | { k: "miss" }
   | { k: "ref"; text: string } | { k: "name"; v: string } | { k: "func"; name: string; args: Node[] }
   | { k: "bin"; op: string; a: Node; b: Node } | { k: "un"; op: string; a: Node } | { k: "pct"; a: Node } | { k: "paren"; a: Node }
@@ -135,19 +135,19 @@ type Node =
 
 const BIN_PREC: Record<string, number> = { "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5, " ": 7, ":": 8 };
 
-/** A cell-shaped token beyond IV65536 is a name in BIFF8, not a reference. */
-function inGrid(text: string): boolean {
+/** A cell-shaped token beyond IV65536 (XFD1048576 for BIFF12) is a name, not a reference. */
+function inGrid(text: string, big = false): boolean {
   const body = text.slice(text.lastIndexOf("!") + 1);
   for (const part of body.split(":")) {
     const m = /^\$?([A-Za-z]{1,3})?\$?(\d+)?$/.exec(part);
     if (!m) return false;
-    if (m[1] && lettersToCol(m[1].toUpperCase()) > 256) return false;
-    if (m[2] && Number(m[2]) > 65536) return false;
+    if (m[1] && lettersToCol(m[1].toUpperCase()) > (big ? 16384 : 256)) return false;
+    if (m[2] && Number(m[2]) > (big ? 1048576 : 65536)) return false;
   }
   return true;
 }
 
-function parse(toks: Tok[]): Node {
+export function parse(toks: Tok[]): Node {
   let p = 0;
   const peek = (): Tok | undefined => toks[p];
   const expr = (min: number): Node => {

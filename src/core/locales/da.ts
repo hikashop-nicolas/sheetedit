@@ -40,6 +40,8 @@ const da: Record<string, string> = {
   xlsDropsChartDrawings: "{n} tegneobjekt(er) placeret på diagrammer udelades, når du gemmer.",
   xlsDropsSheets: "Disse ark kan ikke bevares og udelades, når du gemmer: {names}.",
   xlsShapeStandIn: "{n} figur(er) har ingen tilsvarende i Excel 97-2003 og gemmes som den nærmeste figur.",
+  xlsbKeepsSheets: "Disse ark bevares, som de er, men ændringer, du foretager i dem her, gemmes ikke: {names}.",
+  xlsbFormulasAsValues: "{n} formel/formler i denne .xlsb kunne ikke læses: de viser deres seneste resultat og gemmes som værdier i et ark, du redigerer.",
   xlsChartCombo: "Et diagram blander diagramtyper, som en .xls ikke kan kombinere: de dataserier gemmes som diagrammets hovedtype.",
   xlsChartErrorBars: "Brugerdefinerede fejlindikatorværdier kan ikke gemmes i en .xls: de fejlindikatorer udelades, når du gemmer.",
   xlsNoticeClose: "Luk",

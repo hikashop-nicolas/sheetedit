@@ -15,6 +15,7 @@ import { normalizeSheetSpans } from "./sheet-span";
 import { readXlsx, writeXlsx } from "../adapters/xlsx";
 import { normalizeXlsxPackage } from "../adapters/xlsx/package";
 import { looksLikeXls, readXls, writeXls } from "../adapters/xls";
+import { looksLikeXlsbFiles, readXlsb, writeXlsb } from "../adapters/xlsb";
 import { readSheetText, sniffSheetText } from "../adapters/tabular";
 // ---------------------------------------------------------------------------
 // Public read / write
@@ -66,6 +67,8 @@ export function readWorkbook(bytes: Uint8Array, opts: ReadOptions = {}, preunzip
     if (looksTextual(bytes)) return readCsvBytes(bytes);
     throw new Error("not a valid workbook file (unreadable archive)");
   }
+  // Excel binary workbooks: their parts are transcoded to xlsx ones.
+  if (looksLikeXlsbFiles(files)) return readXlsb(files, { lazySheets: opts.lazySheets });
   if (!files["xl/workbook.xml"] && Object.keys(files).some((k) => /^_rels[\\/]\.rels$/i.test(k))) files = normalizeXlsxPackage(files);
   else if (files["xl/workbook.xml"] && Object.keys(files).some((k) => k.includes("\\"))) files = normalizeXlsxPackage(files);
   if (files["xl/workbook.xml"]) return readXlsx(files, { lazySheets: opts.lazySheets });
@@ -140,6 +143,10 @@ function assembleWorkbook(wb: Workbook): Packable {
   recalc(wb);
   if (wb.kind === "csv") return { bytes: strToU8(writeCsv(wb)) };
   if (wb.xls) return { bytes: writeXls(wb) };
+  if (wb.xlsb) {
+    writeXlsx(wb);
+    return { files: writeXlsb(wb) };
+  }
   if (wb.kind === "xlsx") {
     writeXlsx(wb);
     dropStaleCalcChain(wb);

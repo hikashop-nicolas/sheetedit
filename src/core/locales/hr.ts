@@ -40,6 +40,8 @@ const hr: Record<string, string> = {
   xlsDropsChartDrawings: "Objekti crteža postavljeni na grafikone ({n}) izostavljaju se pri spremanju.",
   xlsDropsSheets: "Ovi se listovi ne mogu zadržati i izostavljaju se pri spremanju: {names}.",
   xlsShapeStandIn: "Oblici ({n}) nemaju ekvivalent u programu Excel 97-2003 i spremaju se kao najsličniji oblik.",
+  xlsbKeepsSheets: "Ovi se listovi zadržavaju kakvi jesu, ali promjene koje ovdje napravite u njima ne spremaju se: {names}.",
+  xlsbFormulasAsValues: "Formule ({n}) u ovoj .xlsb datoteci nije moguće pročitati: prikazuju posljednji rezultat, a u listu koji uređujete spremaju se kao vrijednosti.",
   xlsChartCombo: "Grafikon kombinira vrste grafikona koje .xls ne može spojiti: ti se nizovi spremaju kao glavna vrsta grafikona.",
   xlsChartErrorBars: "Prilagođene vrijednosti trake pogreške ne mogu se pohraniti u .xls: te se trake pogreške izostavljaju pri spremanju.",
   xlsNoticeClose: "Odbaci",
