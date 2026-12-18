@@ -1034,8 +1034,9 @@ export function unprefixRoot(text: string): string {
   return head + body;
 }
 
-export const parseXml = (file: Uint8Array): Document => {
-  const doc = new DOMParser().parseFromString(unprefixRoot(strFromU8(file)), "application/xml");
+export const parseXml = (file: Uint8Array): Document => parseXmlText(strFromU8(file));
+export const parseXmlText = (text: string): Document => {
+  const doc = new DOMParser().parseFromString(unprefixRoot(text), "application/xml");
   if (doc.getElementsByTagName("parsererror").length) throw new Error("corrupt workbook XML");
   return doc;
 };
@@ -1049,9 +1050,11 @@ export const parseXmlOpt = (file: Uint8Array): Document | undefined => {
 };
 
 export function serializeXml(doc: Document): Uint8Array {
-  let s = new XMLSerializer().serializeToString(doc);
-  if (!s.startsWith("<?xml")) s = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + s;
-  return strToU8(s);
+  return strToU8(serializeXmlText(doc));
+}
+export function serializeXmlText(doc: Document): string {
+  const s = new XMLSerializer().serializeToString(doc);
+  return s.startsWith("<?xml") ? s : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + s;
 }
 
 export const firstByLocal = (parent: Element, local: string): Element | undefined => {

@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { readWorkbook, setCellInput, writeWorkbook } from "../../core/workbook";
+import { getCell } from "../../core/model";
+import { applyLineOp } from "../../core/structure";
+
+// Worksheet rows are read from the part's bytes and only become DOM when an edit needs them; a
+// save copies the rows nobody touched straight from the original part.
+
+const SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PR = "http://schemas.openxmlformats.org/package/2006/relationships";
+const CT = `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>`;
+const X14AC = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac";
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+function book(sheetData: string): Uint8Array {
+  const parts: Record<string, string> = {
+    "[Content_Types].xml": CT,
+    "_rels/.rels": `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<workbook xmlns="${SS}" xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${SS}" xmlns:r="${R}" xmlns:mc="${MC}" mc:Ignorable="x14ac" xmlns:x14ac="${X14AC}"><dimension ref="A1:B3"/><sheetData>${sheetData}</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`,
+  };
+  return zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, strToU8(v)])));
+}
+const sheetXml = (bytes: Uint8Array): string => strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"]!);
+
+const ROW2 = `<row r="2" spans="1:2" x14ac:dyDescent="0.25"><c r="A2"  s="0"><v>2</v></c><c r="B2" t="str"><v>a&amp;b&#10;c&#x41;</v></c><c r="C2"><f>IF(A2&lt;3,1,0)</f><v>1</v></c></row>`;
+const ROWS = `<row r="1" spans="1:2"><c r="A1"><v>1</v></c><c r="B1"><f>A1*2</f><v>2</v></c></row>\n  ${ROW2}<row r="3" ht="30" customHeight="1"><c r="A3" t="inlineStr"><is><t xml:space="preserve"> pad </t></is></c></row>`;
+
+describe("worksheet rows read without a DOM", () => {
+  it("reads values, formulas, entities and row heights from the bytes", () => {
+    const s = readWorkbook(book(ROWS)).sheets[0]!;
+    expect(s.sheetData!.children.length).toBe(0); // nothing parsed into the DOM on open
+    expect(getCell(s, 1, 2)?.formula).toBe("A1*2");
+    expect(getCell(s, 2, 2)?.value).toBe("a&b\ncA");
+    expect(getCell(s, 2, 3)?.formula).toBe("IF(A2<3,1,0)");
+    expect(getCell(s, 3, 1)?.value).toBe(" pad ");
+    expect(s.rowHeights?.get(3)).toBe(40);
+    expect(s.maxRow).toBe(3);
+  });
+
+  it("saves an edit and copies the untouched rows byte for byte", () => {
+    const wb = readWorkbook(book(ROWS));
+    setCellInput(wb.sheets[0]!, 1, 1, "5");
+    const xml = sheetXml(writeWorkbook(wb));
+    expect(xml).toContain(ROW2);
+    expect(xml).toContain('<row r="3" ht="30" customHeight="1"><c r="A3" t="inlineStr"><is><t xml:space="preserve"> pad </t></is></c></row>');
+    expect(xml).toMatch(/<c r="A1"><v>5<\/v><\/c>/);
+    expect(xml).toMatch(/<c r="B1"><f>A1\*2<\/f><v>10<\/v><\/c>/);
+    expect(xml).toContain('<pageMargins left="0.7"');
+  });
+
+  it("leaves an unedited sheet's part as it was", () => {
+    const bytes = book(ROWS);
+    const out = writeWorkbook(readWorkbook(bytes));
+    expect(sheetXml(out)).toBe(sheetXml(bytes));
+  });
+
+  it("adds a new row between deferred ones in row order", () => {
+    const wb = readWorkbook(book(`<row r="1"><c r="A1"><v>1</v></c></row><row r="5"><c r="A5"><v>5</v></c></row>`));
+    setCellInput(wb.sheets[0]!, 3, 2, "x");
+    const xml = sheetXml(writeWorkbook(wb));
+    expect(xml.indexOf('<row r="1">')).toBeLessThan(xml.indexOf('<row r="3"'));
+    expect(xml.indexOf('<row r="3"')).toBeLessThan(xml.indexOf('<row r="5">'));
+    const s = readWorkbook(writeWorkbook(wb)).sheets[0]!;
+    expect([...s.cells.values()].map((c) => `${c.row}:${c.col}=${c.value}`).sort()).toEqual(["1:1=1", "3:2=x", "5:1=5"]);
+  });
+
+  it("falls back to a DOM for rows with markup the scanner does not follow", () => {
+    const s = readWorkbook(book(`<row r="1"><!-- note --><c r="A1"><v><![CDATA[7]]></v></c></row>`)).sheets[0]!;
+    expect(getCell(s, 1, 1)?.value).toBe("7");
+    expect(s.sheetData!.children.length).toBe(1);
+  });
+
+  it("shifts deferred rows on a row insert", () => {
+    const wb = readWorkbook(book(ROWS));
+    applyLineOp(wb, 0, { axis: "row", kind: "insert", at: 2, count: 1 });
+    const s = readWorkbook(writeWorkbook(wb)).sheets[0]!;
+    expect(getCell(s, 3, 1)?.value).toBe("2");
+    expect(getCell(s, 4, 1)?.value).toBe(" pad ");
+    expect(getCell(s, 1, 2)?.formula).toBe("A1*2");
+  });
+});

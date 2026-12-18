@@ -1,11 +1,14 @@
 import type { Cell, Sheet } from "../../core/model";
 import { colToLetters, parseA1Ref } from "../../core/model";
+import { materializeRows } from "./sheet-rows";
 // Shared xlsx (OOXML SpreadsheetML) constants and DOM helpers used by the
 // read, write and style modules.
 
 export const SS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 export function ensureXlsxCellEl(sheet: Sheet, cell: Cell): Element {
+  if (cell.el) return cell.el;
+  materializeRows(sheet, [cell.row]);
   if (cell.el) return cell.el;
   const doc = sheet.doc!;
   const sheetData = sheet.sheetData!;
