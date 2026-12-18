@@ -39,6 +39,15 @@ describe("ods round trip and edit sweep", () => {
     expect([c.value, c.kind]).toEqual(["#DIV/0!", "e"]);
   });
 
+  it("never folds identical formula rows into a repeated row", () => {
+    const row = `<table:table-row><table:table-cell table:formula="of:=1+1" office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell></table:table-row>`;
+    const wb = readWorkbook(ods(row + row + row));
+    setCellInput(wb.sheets[0]!, 5, 1, "x");
+    const xml = contentOf(writeWorkbook(wb));
+    expect(xml).not.toMatch(/number-rows-repeated="[2-9]"[^>]*>\s*<table:table-cell[^>]*table:formula/);
+    expect(xml.match(/table:formula="of:=1\+1"/g)?.length).toBe(3);
+  });
+
   it("rewrites the value when a recalc changes it but not the text shown", () => {
     // A time cell shows the same clock time one day later.
     const wb = readWorkbook(ods(`<table:table-row><table:table-cell office:value-type="time" office:time-value="PT07H00M00S"><text:p>07:00</text:p></table:table-cell></table:table-row>`));

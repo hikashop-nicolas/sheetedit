@@ -858,6 +858,8 @@ export function setOdsMerge(sheet: Sheet, r1: number, c1: number, r2: number, c2
 
 /** Two row elements that say the same thing apart from how many times each repeats. */
 function sameRow(a: Element, b: Element): boolean {
+  // A repeated formula row is not a copy of it, and LibreOffice refuses the file.
+  if (hasFormula(a) || hasFormula(b)) return false;
   const ra = a.getAttribute("table:number-rows-repeated"), rb = b.getAttribute("table:number-rows-repeated");
   a.removeAttribute("table:number-rows-repeated");
   b.removeAttribute("table:number-rows-repeated");
@@ -865,6 +867,11 @@ function sameRow(a: Element, b: Element): boolean {
   if (ra != null) a.setAttributeNS(ODS.table, "table:number-rows-repeated", ra);
   if (rb != null) b.setAttributeNS(ODS.table, "table:number-rows-repeated", rb);
   return same;
+}
+
+function hasFormula(row: Element): boolean {
+  for (let c = row.firstElementChild; c; c = c.nextElementSibling) if (c.hasAttribute("table:formula")) return true;
+  return false;
 }
 
 /** Put a cell element at a column of a row, splitting the repeated cell that covered it. */
