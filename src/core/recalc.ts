@@ -677,6 +677,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   const queue: string[] = [];
   for (const node of nodes) if ((indeg.get(node.id) ?? 0) === 0) queue.push(node.id);
   const order: FNode[] = [];
+  const keepCycle = new Set<string>();
   for (let q = 0; q < queue.length; q++) {
     const id = queue[q]!;
     const node = index.get(id);
@@ -708,7 +709,11 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
       }
     }
     for (const node of leftovers) {
-      if (remaining.has(node.id)) node.cell.calcFailed = "circular"; // surfaced as a badge
+      if (remaining.has(node.id)) {
+        node.cell.calcFailed = "circular"; // surfaced as a badge
+        // A cycle has no single answer: one read from the file keeps it, so passes do not drift.
+        if (!node.cell.uncomputed && !node.cell.edited && node.cell.kind !== "blank") keepCycle.add(node.id);
+      }
       order.push(node);
     }
   }
@@ -860,6 +865,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
   };
   let lastSheet: Sheet | undefined;
   for (const node of order) {
+    if (keepCycle.has(node.id)) continue;
     // The previous formula may have changed its sheet's values, so cached reads of it are stale.
     if (lastSheet) sheetVer.set(lastSheet, (sheetVer.get(lastSheet) ?? 0) + 1);
     lastSheet = node.sheet;
@@ -905,6 +911,7 @@ export function recalc(wb: Workbook, opts: RecalcOptions = {}): void {
     // The load pass fills the blanks and nothing else: a cell that arrived with a result keeps it,
     // and "" IS a result when the file stored one.
     if (opts.keepCached && !node.cell.uncomputed) continue;
+    node.cell.uncomputed = undefined; // it has a result now
     // A fresh recompute can error on blank inputs (e.g. DATEDIF on an empty date) even
     // though the file holds a valid cached result; keep that result rather than show an
     // error. A #NAME? is different: the function does not exist, so the stale value can

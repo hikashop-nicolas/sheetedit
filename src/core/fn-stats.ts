@@ -568,6 +568,18 @@ export function statFunctions(): Record<string, Fn> {
     LOGEST: (y, x, c, s) => linest(y, x, c, s, true),
     TREND: (y, x, nx, c) => trend(y, x, nx, c, false),
     GROWTH: (y, x, nx, c) => trend(y, x, nx, c, true),
+    // Counts in the bins' own order (they need not be sorted), plus one for values above them all.
+    FREQUENCY: (data, bins) => {
+      const e = firstErr([...cells(data), ...cells(bins)]);
+      if (e) return e;
+      const b = nums(bins), out = b.map(() => 0).concat(0);
+      const order = b.map((_, i) => i).sort((x, y) => b[x]! - b[y]! || x - y);
+      for (const v of nums(data)) {
+        const at = order.find((i) => v <= b[i]!);
+        out[at ?? b.length]!++;
+      }
+      return out.map((n) => [n]);
+    },
     MINVERSE: (arr) => {
       const M = asMatrix(arr), n = M.length;
       const e = firstErr(M.flat());
