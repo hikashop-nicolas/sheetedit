@@ -122,6 +122,7 @@ const sv: Record<string, string> = {
   protectNote: "Skyddet förhindrar oavsiktliga ändringar. Det är ingen säkerhet: formatet lagrar ingen kryptering och alla kalkylprogram kan ta bort det.",
   protectPasswordNote: "Filen har ett skyddslösenord. Det behålls som det är när du sparar, men om du tar bort skyddet här försvinner det utan att lösenordet efterfrågas.",
   protectedCell: "Cellen är låst. Ta bort bladskyddet för att redigera den.",
+  arrayPartEdit: "Du kan inte ändra en del av en matrisformel. Markera hela området för att rensa den, eller redigera den första cellen.",
   protectedSheet: "Den åtgärden är blockerad medan bladet är skyddat.",
   protectedStructure: "Arbetsbokens struktur är skyddad, så blad kan inte läggas till, tas bort, byta namn eller flyttas.",
   protectedUnprotectFirst: "Ta först bort bladskyddet för att ändra vilka celler som är låsta.",
@@ -566,7 +567,6 @@ const sv: Record<string, string> = {
   noteNew: "Ny anteckning",
   xlsKeepsOlePictures: "Den här .xls-filen innehåller {n} inbäddade objekt: när du sparar behålls vart och ett bara som sin bild.",
   noCellsSheet: "Det här bladet har inga celler att redigera.",
-  arrayPart: "Det går inte att ändra en del av en matris.",
 };
 
 export default sv;

@@ -252,7 +252,9 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     externName: (book, n) => {
       const ext = externals[book - 1];
       if (!ext) throw new CompileError("unknown external book");
-      let i = ext.names.findIndex((x) => x.toLowerCase() === n.toLowerCase());
+      // Names may differ only by case (DGATE.SON and dgate.SON are two items): exact match first.
+      let i = ext.names.indexOf(n);
+      if (i < 0) i = ext.names.findIndex((x) => x.toLowerCase() === n.toLowerCase());
       if (i < 0) { ext.names.push(n); i = ext.names.length - 1; }
       return { ixti: xtiOf(book, -2, -2), index: i + 1 };
     },
@@ -265,6 +267,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
       if (i < 0) throw new CompileError("unknown name");
       return { ixti: xtiOf(0, si, si), index: i + 1 };
     },
+    isUdf: (n) => udfs.get(n.toUpperCase()) === n,
     funcName: (n) => {
       const real = udfs.get(n.toUpperCase()) ?? "_xlfn." + n.toUpperCase();
       let i = names.findIndex((x) => x.func && x.name === real);
@@ -503,7 +506,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
       formula = compile(cell.formula, env);
       if (!formula) report.droppedFormulas++;
     }
-    const text = cell.kind === "s" ? truncate(cell.value) : "";
+    const text = cell.kind === "s" ? truncate(cell.value, !cell.edited) : "";
     if (formula) {
       const b = head(body());
       let str: string | null = null;
@@ -570,10 +573,11 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     }
   }
 
-  function truncate(s: string): string {
-    if (s.length <= 32767) return s;
+  // Excel's cell limit is 32767 characters; a longer string read from the file stays whole (to 65535).
+  function truncate(s: string, fromFile = false): string {
+    if (s.length <= (fromFile ? 65535 : 32767)) return s;
     report.truncatedCells++;
-    return s.slice(0, 32767);
+    return s.slice(0, fromFile ? 65535 : 32767);
   }
 
   // ---- drawing objects: pictures, charts, shapes and comments --------------------------------

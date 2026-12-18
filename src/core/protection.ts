@@ -1,4 +1,4 @@
-import { getCell, parseA1Ref, type Sheet, type Workbook } from "./model";
+import { getCell, type Sheet, type Workbook } from "./model";
 
 // ---------------------------------------------------------------------------
 // Sheet / workbook protection
@@ -118,22 +118,3 @@ export const hasPassword = (p: { password?: ProtectionPassword } | undefined): b
   const pw = p?.password;
   return !!(pw?.legacy || pw?.hash);
 };
-
-/**
- * Whether an edit of this rectangle would change part of a multi-cell array formula, which
- * Excel refuses: the next recalc would put the array's own values back over the edit.
- */
-export function splitsArray(sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }): boolean {
-  if (!sheet) return false;
-  for (const cell of sheet.cells.values()) {
-    const ref = cell.arrayRef;
-    if (!ref || !ref.includes(":")) continue;
-    const [a, b] = ref.split(":");
-    const p = parseA1Ref(a!.replace(/\$/g, "")), q = parseA1Ref(b!.replace(/\$/g, ""));
-    if (!p || !q || (p.row === q.row && p.col === q.col)) continue;
-    const overlaps = g.r1 <= q.row && g.r2 >= p.row && g.c1 <= q.col && g.c2 >= p.col;
-    const covers = g.r1 <= p.row && g.r2 >= q.row && g.c1 <= p.col && g.c2 >= q.col;
-    if (overlaps && !covers) return true;
-  }
-  return false;
-}

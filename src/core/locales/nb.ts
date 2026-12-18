@@ -122,6 +122,7 @@ const nb: Record<string, string> = {
   protectNote: "Beskyttelse hindrer utilsiktede endringer. Det er ikke sikkerhet: formatet lagrer ingen kryptering, og ethvert regnearkverktøy kan oppheve den.",
   protectPasswordNote: "Denne filen har et beskyttelsespassord. Det beholdes uendret når du lagrer, men hvis du fjerner beskyttelsen her, forsvinner det uten at du blir spurt om det.",
   protectedCell: "Denne cellen er låst. Opphev arkbeskyttelsen for å redigere den.",
+  arrayPartEdit: "Du kan ikke endre en del av en matriseformel. Merk hele området for å tømme den, eller rediger den første cellen.",
   protectedSheet: "Den handlingen er blokkert mens arket er beskyttet.",
   protectedStructure: "Arbeidsbokstrukturen er beskyttet, så ark kan ikke legges til, slettes, gis nytt navn eller flyttes.",
   protectedUnprotectFirst: "Opphev arkbeskyttelsen først for å endre hvilke celler som er låst.",
@@ -566,7 +567,6 @@ const nb: Record<string, string> = {
   noteNew: "Nytt notat",
   xlsKeepsOlePictures: "Denne .xls-filen inneholder {n} innebygde objekter: når du lagrer, beholdes hvert av dem bare som bildet sitt.",
   noCellsSheet: "Dette arket har ingen celler å redigere.",
-  arrayPart: "Du kan ikke endre en del av en matrise.",
 };
 
 export default nb;

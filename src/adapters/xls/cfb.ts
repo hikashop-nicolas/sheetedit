@@ -18,7 +18,7 @@ export function readCfbStreams(bytes: Uint8Array): CfbStreams {
   try {
     cfb = readCfb(bytes);
   } catch (e) {
-    throw new Error(`damaged compound file: ${(e as Error).message}`);
+    throw damage(e);
   }
   const streams = new Map<string, Uint8Array>();
   const storages: string[] = [];
@@ -35,12 +35,18 @@ export function readCfbStreams(bytes: Uint8Array): CfbStreams {
       try {
         streams.set(e.name, cfb.read(i));
       } catch (err) {
-        throw new Error(`damaged compound file: ${(err as Error).message}`);
+        throw damage(err);
       }
     } else if (e.type === 1) storages.push(e.name);
   };
   walk(cfb.entries[0]?.child ?? -1);
   return { streams, storages };
+}
+
+/** Engine errors (a DataView bound) say nothing to a reader: name the damage instead. */
+function damage(e: unknown): Error {
+  const m = (e as Error)?.message ?? "";
+  return new Error(/bounds|offset|range|length/i.test(m) ? "damaged compound file: it is truncated or its sector chains point outside it" : `damaged compound file: ${m}`);
 }
 
 const SECTOR = 512;

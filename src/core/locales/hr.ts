@@ -122,6 +122,7 @@ const hr: Record<string, string> = {
   protectNote: "Zaštita sprječava slučajne izmjene. To nije sigurnost: format ne pohranjuje šifriranje i svaki alat za proračunske tablice može je ukloniti.",
   protectPasswordNote: "Ova datoteka ima lozinku zaštite. Pri spremanju ostaje nepromijenjena, ali uklanjanje zaštite ovdje je briše bez traženja lozinke.",
   protectedCell: "Ova je ćelija zaključana. Uklonite zaštitu lista da biste je uredili.",
+  arrayPartEdit: "Nije moguće promijeniti dio formule polja. Odaberite cijeli raspon da biste je izbrisali ili uredite prvu ćeliju.",
   protectedSheet: "Ta je radnja blokirana dok je list zaštićen.",
   protectedStructure: "Struktura radne knjige je zaštićena, pa se listovi ne mogu dodavati, brisati, preimenovati ni premještati.",
   protectedUnprotectFirst: "Najprije uklonite zaštitu lista da biste promijenili koje su ćelije zaključane.",
@@ -566,7 +567,6 @@ const hr: Record<string, string> = {
   noteNew: "Nova bilješka",
   xlsKeepsOlePictures: "Ova .xls datoteka sadrži ugrađene objekte ({n}): pri spremanju od svakog ostaje samo njegova slika.",
   noCellsSheet: "Ovaj list nema ćelija za uređivanje.",
-  arrayPart: "Ne možete promijeniti dio polja.",
 };
 
 export default hr;

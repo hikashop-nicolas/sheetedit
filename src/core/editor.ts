@@ -26,7 +26,8 @@ import { applyLineOp, syncXlsxMerges, type LineOp } from "./structure";
 import { columnFilterValues, filterHiddenRows, sortedPositions, sortRange } from "./range-ops";
 import { addSheet, renameSheet, deleteSheet, moveSheet, setSheetVisibility, sheetsEditable, visibleSheetCount } from "./sheet-ops";
 import { SHEETEDIT_CSS } from "./ui/styles.generated";
-import { SHEET_LOCK_DEFAULTS, canEditRange, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, splitsArray, type SheetLock, type SheetProtection } from "./protection";
+import { isArrayMember, splitsArray } from "./array-member";
+import { SHEET_LOCK_DEFAULTS, canEditRange, hasPassword, isBlocked, isGridless, isProtected, isStructureLocked, type SheetLock, type SheetProtection } from "./protection";
 import { DEFAULT_MARGINS, DEFAULT_PAPER, PAPER_SIZES, toggleBreak, type PrintSetup } from "./print";
 import { BUILTIN_THEMES, setWorkbookTheme } from "./theme";
 import { buildPrintJob, type PrintJob } from "./print-render";
@@ -551,7 +552,7 @@ export function createSheetEditor(
   const sheetAt = () => wb.sheets[active];
   /** Why cells of this rectangle cannot change: a sheet with no cells, a locked cell, part of an array. */
   const editRefusal = (sheet: Sheet | undefined, g: { r1: number; c1: number; r2: number; c2: number }): string | null =>
-    isGridless(sheet) ? "noCellsSheet" : !canEditRange(sheet, g) ? "protectedCell" : splitsArray(sheet, g) ? "arrayPart" : null;
+    isGridless(sheet) ? "noCellsSheet" : !canEditRange(sheet, g) ? "protectedCell" : (g.r1 === g.r2 && g.c1 === g.c2 ? isArrayMember(sheet!, g.r1, g.c1) : splitsArray(sheet!, g)) ? "arrayPartEdit" : null;
   /** Cell edits: allowed unless the sheet is protected and the target cell is locked. */
   const allowRangeEdit = (g: { r1: number; c1: number; r2: number; c2: number }): boolean => {
     const why = editRefusal(sheetAt(), g);

@@ -145,6 +145,7 @@ const en: Dict = {
   protectNote: "Protection stops accidental edits. It is not security: the format stores no encryption, and any spreadsheet tool can lift it.",
   protectPasswordNote: "This file carries a protection password. It is kept as-is when you save, but removing protection here drops it without asking for it.",
   protectedCell: "This cell is locked. Unprotect the sheet to edit it.",
+  arrayPartEdit: "You can't change part of an array formula. Select its whole range to clear it, or edit its first cell.",
   protectedSheet: "That action is blocked while the sheet is protected.",
   protectedStructure: "The workbook structure is protected, so sheets cannot be added, deleted, renamed or moved.",
   protectedUnprotectFirst: "Unprotect the sheet first to change which cells are locked.",
@@ -589,7 +590,6 @@ const en: Dict = {
   noteNew: "New note",
   xlsKeepsOlePictures: "This .xls contains {n} embedded object(s): when you save, each one is kept as its picture only.",
   noCellsSheet: "This sheet has no cells to edit.",
-  arrayPart: "You can't change part of an array.",
 };
 
 const fr: Dict = {
@@ -716,6 +716,7 @@ const fr: Dict = {
   protectNote: "La protection évite les modifications accidentelles. Ce n'est pas une sécurité : le format ne chiffre rien et n'importe quel tableur peut la lever.",
   protectPasswordNote: "Ce fichier contient un mot de passe de protection. Il est conservé tel quel à l'enregistrement, mais ôter la protection ici le supprime sans le demander.",
   protectedCell: "Cette cellule est verrouillée. Ôtez la protection de la feuille pour la modifier.",
+  arrayPartEdit: "Impossible de modifier une partie d'une formule matricielle. Sélectionnez toute sa plage pour l'effacer, ou modifiez sa première cellule.",
   protectedSheet: "Cette action est bloquée tant que la feuille est protégée.",
   protectedStructure: "La structure du classeur est protégée : impossible d'ajouter, supprimer, renommer ou déplacer une feuille.",
   protectedUnprotectFirst: "Ôtez d'abord la protection de la feuille pour changer le verrouillage des cellules.",
@@ -1160,7 +1161,6 @@ const fr: Dict = {
   noteNew: "Nouvelle note",
   xlsKeepsOlePictures: "Ce fichier .xls contient {n} objet(s) incorporé(s) : à l'enregistrement, chacun n'est conservé que sous forme d'image.",
   noCellsSheet: "Cette feuille n'a pas de cellules à modifier.",
-  arrayPart: "Impossible de modifier une partie d'une matrice.",
 };
 
 const ja: Dict = {
@@ -1287,6 +1287,7 @@ const ja: Dict = {
   protectNote: "保護は誤った編集を防ぐためのものです。セキュリティ機能ではありません。形式自体に暗号化はなく、どの表計算ソフトでも解除できます。",
   protectPasswordNote: "このファイルには保護パスワードが設定されています。保存時はそのまま保持されますが、ここで保護を解除するとパスワードは確認なしに削除されます。",
   protectedCell: "このセルはロックされています。編集するにはシートの保護を解除してください。",
+  arrayPartEdit: "配列数式の一部は変更できません。消去するには範囲全体を選択するか、先頭のセルを編集してください。",
   protectedSheet: "シートが保護されている間、この操作は実行できません。",
   protectedStructure: "ブックの構成が保護されているため、シートの追加・削除・名前変更・移動はできません。",
   protectedUnprotectFirst: "セルのロック状態を変えるには、先にシートの保護を解除してください。",
@@ -1731,7 +1732,6 @@ const ja: Dict = {
   noteNew: "新しいメモ",
   xlsKeepsOlePictures: "この .xls には埋め込みオブジェクトが {n} 個あります。保存すると、それぞれ画像としてのみ保持されます。",
   noCellsSheet: "このシートには編集できるセルがありません。",
-  arrayPart: "配列の一部を変更することはできません。",
 };
 
 const es: Dict = {
@@ -1858,6 +1858,7 @@ const es: Dict = {
   protectNote: "La protección evita cambios accidentales. No es seguridad: el formato no guarda ningún cifrado y cualquier programa de hojas de cálculo puede quitarla.",
   protectPasswordNote: "Este archivo lleva una contraseña de protección. Se conserva tal cual al guardar, pero quitar aquí la protección la descarta sin pedirla.",
   protectedCell: "Esta celda está bloqueada. Desproteja la hoja para editarla.",
+  arrayPartEdit: "No se puede cambiar parte de una fórmula matricial. Seleccione todo su rango para borrarla o edite su primera celda.",
   protectedSheet: "Esa acción está bloqueada mientras la hoja esté protegida.",
   protectedStructure: "La estructura del libro está protegida, así que no se pueden añadir, eliminar, renombrar ni mover hojas.",
   protectedUnprotectFirst: "Desproteja primero la hoja para cambiar qué celdas están bloqueadas.",
@@ -2302,7 +2303,6 @@ const es: Dict = {
   noteNew: "Nueva nota",
   xlsKeepsOlePictures: "Este .xls contiene {n} objeto(s) incrustado(s): al guardar, cada uno se conserva solo como su imagen.",
   noCellsSheet: "Esta hoja no tiene celdas que editar.",
-  arrayPart: "No se puede cambiar parte de una matriz.",
 };
 
 const de: Dict = {
@@ -2429,6 +2429,7 @@ const de: Dict = {
   protectNote: "Der Schutz verhindert versehentliche Änderungen. Sicherheit ist er nicht: Das Format speichert keine Verschlüsselung, und jedes Tabellenprogramm kann ihn aufheben.",
   protectPasswordNote: "Diese Datei trägt ein Schutzpasswort. Beim Speichern bleibt es erhalten, aber wenn Sie den Schutz hier aufheben, wird es ohne Nachfrage verworfen.",
   protectedCell: "Diese Zelle ist gesperrt. Heben Sie den Blattschutz auf, um sie zu bearbeiten.",
+  arrayPartEdit: "Teile einer Matrixformel können nicht geändert werden. Markieren Sie den ganzen Bereich, um sie zu löschen, oder bearbeiten Sie die erste Zelle.",
   protectedSheet: "Diese Aktion ist bei geschütztem Blatt gesperrt.",
   protectedStructure: "Die Struktur der Arbeitsmappe ist geschützt, daher lassen sich Blätter nicht hinzufügen, löschen, umbenennen oder verschieben.",
   protectedUnprotectFirst: "Heben Sie zuerst den Blattschutz auf, um zu ändern, welche Zellen gesperrt sind.",
@@ -2873,7 +2874,6 @@ const de: Dict = {
   noteNew: "Neue Notiz",
   xlsKeepsOlePictures: "Diese .xls enthält {n} eingebettete(s) Objekt(e): Beim Speichern bleibt von jedem nur sein Bild erhalten.",
   noCellsSheet: "Dieses Blatt hat keine Zellen zum Bearbeiten.",
-  arrayPart: "Teile einer Matrix können nicht geändert werden.",
 };
 
 const pt: Dict = {
@@ -3000,6 +3000,7 @@ const pt: Dict = {
   protectNote: "A proteção evita alterações acidentais. Não é segurança: o formato não guarda qualquer cifra e qualquer programa de folhas de cálculo a consegue retirar.",
   protectPasswordNote: "Este ficheiro tem uma palavra-passe de proteção. É mantida tal como está ao guardar, mas retirar aqui a proteção descarta-a sem a pedir.",
   protectedCell: "Esta célula está bloqueada. Desproteja a folha para a editar.",
+  arrayPartEdit: "Não é possível alterar parte de uma fórmula de matriz. Selecione todo o intervalo para a limpar ou edite a primeira célula.",
   protectedSheet: "Essa ação está bloqueada enquanto a folha estiver protegida.",
   protectedStructure: "A estrutura do livro está protegida, por isso não é possível adicionar, eliminar, mudar o nome nem mover folhas.",
   protectedUnprotectFirst: "Desproteja primeiro a folha para mudar que células estão bloqueadas.",
@@ -3444,7 +3445,6 @@ const pt: Dict = {
   noteNew: "Nova nota",
   xlsKeepsOlePictures: "Este .xls contém {n} objeto(s) incorporado(s): ao salvar, cada um é mantido apenas como sua imagem.",
   noCellsSheet: "Esta folha não tem células para editar.",
-  arrayPart: "Não é possível alterar parte de uma matriz.",
 };
 
 const ru: Dict = {
@@ -3571,6 +3571,7 @@ const ru: Dict = {
   protectNote: "Защита оберегает от случайных правок. Это не безопасность: формат не хранит шифрования, и любая табличная программа может её снять.",
   protectPasswordNote: "В этом файле есть пароль защиты. При сохранении он сохраняется как есть, но снятие защиты здесь отбрасывает его, не спрашивая пароль.",
   protectedCell: "Эта ячейка заблокирована. Снимите защиту листа, чтобы изменить её.",
+  arrayPartEdit: "Нельзя изменить часть формулы массива. Выделите весь её диапазон, чтобы очистить её, или измените первую ячейку.",
   protectedSheet: "Это действие недоступно, пока лист защищён.",
   protectedStructure: "Структура книги защищена, поэтому листы нельзя добавлять, удалять, переименовывать и перемещать.",
   protectedUnprotectFirst: "Сначала снимите защиту листа, чтобы изменить, какие ячейки заблокированы.",
@@ -4015,7 +4016,6 @@ const ru: Dict = {
   noteNew: "Новая заметка",
   xlsKeepsOlePictures: "Этот .xls содержит внедрённые объекты ({n}): при сохранении от каждого остаётся только его изображение.",
   noCellsSheet: "На этом листе нет ячеек для редактирования.",
-  arrayPart: "Нельзя изменить часть массива.",
 };
 
 const zh: Dict = {
@@ -4142,6 +4142,7 @@ const zh: Dict = {
   protectNote: "保护可防止误改，但它不是安全措施：此格式并不保存任何加密，任何电子表格软件都能解除。",
   protectPasswordNote: "此文件带有保护密码。保存时会原样保留，但在此撤销保护会直接丢弃该密码，且不会向您索取。",
   protectedCell: "此单元格已锁定。请撤销工作表保护后再编辑。",
+  arrayPartEdit: "无法更改数组公式的一部分。请选择整个区域以清除，或编辑其第一个单元格。",
   protectedSheet: "工作表处于保护状态时，该操作被禁止。",
   protectedStructure: "工作簿结构受保护，因此无法添加、删除、重命名或移动工作表。",
   protectedUnprotectFirst: "请先撤销工作表保护，才能更改哪些单元格被锁定。",
@@ -4586,7 +4587,6 @@ const zh: Dict = {
   noteNew: "新备注",
   xlsKeepsOlePictures: "此 .xls 包含 {n} 个嵌入对象：保存时，每个对象仅保留其图片。",
   noCellsSheet: "此工作表没有可编辑的单元格。",
-  arrayPart: "无法更改数组的某一部分。",
 };
 
 const it: Dict = {
@@ -4713,6 +4713,7 @@ const it: Dict = {
   protectNote: "La protezione evita modifiche accidentali. Non è una misura di sicurezza: il formato non memorizza alcuna crittografia e qualsiasi programma di fogli di calcolo può rimuoverla.",
   protectPasswordNote: "Questo file contiene una password di protezione. Viene mantenuta invariata al salvataggio, ma rimuovendo qui la protezione la password viene eliminata senza essere richiesta.",
   protectedCell: "Questa cella è bloccata. Rimuovi la protezione del foglio per modificarla.",
+  arrayPartEdit: "Non è possibile modificare parte di una formula matrice. Seleziona l'intero intervallo per cancellarla o modifica la prima cella.",
   protectedSheet: "Questa azione è bloccata finché il foglio è protetto.",
   protectedStructure: "La struttura della cartella di lavoro è protetta: non è possibile aggiungere, eliminare, rinominare o spostare fogli.",
   protectedUnprotectFirst: "Rimuovi prima la protezione del foglio per cambiare le celle bloccate.",
@@ -5157,7 +5158,6 @@ const it: Dict = {
   noteNew: "Nuova nota",
   xlsKeepsOlePictures: "Questo .xls contiene {n} oggetto/i incorporato/i: al salvataggio, di ciascuno viene mantenuta solo l'immagine.",
   noCellsSheet: "Questo foglio non ha celle da modificare.",
-  arrayPart: "Impossibile modificare parte di una matrice.",
 };
 
 const pl: Dict = {
@@ -5284,6 +5284,7 @@ const pl: Dict = {
   protectNote: "Ochrona zapobiega przypadkowym zmianom. Nie jest zabezpieczeniem: format nie przechowuje szyfrowania, a każdy program do arkuszy kalkulacyjnych może ją usunąć.",
   protectPasswordNote: "Ten plik zawiera hasło ochrony. Przy zapisie pozostaje bez zmian, ale usunięcie ochrony w tym miejscu usuwa je bez pytania o hasło.",
   protectedCell: "Ta komórka jest zablokowana. Aby ją edytować, należy wyłączyć ochronę arkusza.",
+  arrayPartEdit: "Nie można zmienić części formuły tablicowej. Zaznacz cały jej zakres, aby ją wyczyścić, lub edytuj jej pierwszą komórkę.",
   protectedSheet: "Ta czynność jest zablokowana, dopóki arkusz jest chroniony.",
   protectedStructure: "Struktura skoroszytu jest chroniona, więc nie można dodawać, usuwać, przenosić arkuszy ani zmieniać ich nazw.",
   protectedUnprotectFirst: "Aby zmienić, które komórki są zablokowane, należy najpierw wyłączyć ochronę arkusza.",
@@ -5728,7 +5729,6 @@ const pl: Dict = {
   noteNew: "Nowa notatka",
   xlsKeepsOlePictures: "Ten plik .xls zawiera osadzone obiekty ({n}): przy zapisie z każdego zostaje tylko jego obraz.",
   noCellsSheet: "Ten arkusz nie ma komórek do edycji.",
-  arrayPart: "Nie można zmienić części tablicy.",
 };
 
 const ko: Dict = {
@@ -5855,6 +5855,7 @@ const ko: Dict = {
   protectNote: "보호는 실수로 인한 편집을 막아 줍니다. 보안 기능은 아닙니다. 이 형식은 암호화를 저장하지 않으며 어떤 스프레드시트 프로그램으로도 보호를 해제할 수 있습니다.",
   protectPasswordNote: "이 파일에는 보호 암호가 있습니다. 저장할 때 그대로 유지되지만, 여기에서 보호를 해제하면 암호를 묻지 않고 삭제됩니다.",
   protectedCell: "이 셀은 잠겨 있습니다. 편집하려면 시트 보호를 해제하세요.",
+  arrayPartEdit: "배열 수식의 일부는 변경할 수 없습니다. 지우려면 전체 범위를 선택하거나 첫 번째 셀을 편집하세요.",
   protectedSheet: "시트가 보호되어 있는 동안에는 이 작업을 할 수 없습니다.",
   protectedStructure: "통합 문서 구조가 보호되어 있어 시트를 추가, 삭제, 이름 변경 또는 이동할 수 없습니다.",
   protectedUnprotectFirst: "잠글 셀을 변경하려면 먼저 시트 보호를 해제하세요.",
@@ -6299,7 +6300,6 @@ const ko: Dict = {
   noteNew: "새 메모",
   xlsKeepsOlePictures: "이 .xls에는 포함된 개체가 {n}개 있습니다. 저장하면 각 개체는 그림으로만 유지됩니다.",
   noCellsSheet: "이 시트에는 편집할 셀이 없습니다.",
-  arrayPart: "배열의 일부를 변경할 수 없습니다.",
 };
 
 const tr: Dict = {
@@ -6426,6 +6426,7 @@ const tr: Dict = {
   protectNote: "Koruma yanlışlıkla yapılan değişiklikleri önler. Bir güvenlik önlemi değildir: biçim hiçbir şifreleme saklamaz ve herhangi bir elektronik tablo aracı korumayı kaldırabilir.",
   protectPasswordNote: "Bu dosya bir koruma parolası içeriyor. Kaydettiğinizde olduğu gibi korunur, ancak korumayı burada kaldırmak parolayı sormadan siler.",
   protectedCell: "Bu hücre kilitli. Düzenlemek için sayfa korumasını kaldırın.",
+  arrayPartEdit: "Dizi formülünün bir bölümü değiştirilemez. Temizlemek için tüm aralığını seçin veya ilk hücresini düzenleyin.",
   protectedSheet: "Sayfa korunduğu sürece bu işlem engellenir.",
   protectedStructure: "Çalışma kitabı yapısı korunuyor; sayfa eklenemez, silinemez, yeniden adlandırılamaz veya taşınamaz.",
   protectedUnprotectFirst: "Hangi hücrelerin kilitli olduğunu değiştirmek için önce sayfa korumasını kaldırın.",
@@ -6870,7 +6871,6 @@ const tr: Dict = {
   noteNew: "Yeni not",
   xlsKeepsOlePictures: "Bu .xls dosyasında {n} gömülü nesne var: kaydettiğinizde her biri yalnızca resmi olarak korunur.",
   noCellsSheet: "Bu sayfada düzenlenecek hücre yok.",
-  arrayPart: "Bir dizinin bir bölümünü değiştiremezsiniz.",
 };
 
 const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, he, ar, fa, "zh-TW": zhTW };

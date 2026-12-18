@@ -121,4 +121,26 @@ describe("xls write", () => {
     const back = readWorkbook(writeWorkbook(wb)).sheets[0]!;
     expect(getCell(back, 30, 1)?.value).toBe("aé".repeat(6000));
   });
+
+  it("keeps the spelling of external, DDE and user-defined function names", () => {
+    const wb = readWorkbook(fixture());
+    const s = wb.sheets[0]!;
+    wb.xls!.externals.push({ path: "\u0001macros.xls", sheets: ["S"], names: ["DGATE.SON", "dgate.SON", "SplitsItems", "BRISA.IS,GLOT,1,0,2,"] });
+    wb.xls!.udfs.push("Sum");
+    const fs = ["[1]!dgate.SON", "[1]!DGATE.SON", "TRIM([1]!SplitsItems(A1,2))", "[1]!'BRISA.IS,GLOT,1,0,2,'", "Sum(A1:A2)", "SUM(A1:A2)"];
+    fs.forEach((f, i) => setCellInput(s, 40 + i, 1, "=" + f));
+    const back = readWorkbook(writeWorkbook(wb)).sheets[0]!;
+    expect(fs.map((_, i) => getCell(back, 40 + i, 1)?.formula)).toEqual(fs);
+  });
+
+  it("keeps a string longer than Excel's cell limit read from the file, and cuts a typed one", () => {
+    const wb = readWorkbook(fixture());
+    const s = wb.sheets[0]!;
+    setCellInput(s, 30, 1, "8 " + "x".repeat(32768));
+    setCellInput(s, 31, 1, "y".repeat(32770));
+    getCell(s, 31, 1)!.edited = undefined; // as if it came from the file
+    const back = readWorkbook(writeWorkbook(wb)).sheets[0]!;
+    expect(getCell(back, 30, 1)?.value).toHaveLength(32767);
+    expect(getCell(back, 31, 1)?.value).toBe("y".repeat(32770));
+  });
 });

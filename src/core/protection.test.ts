@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { createSheetEditor } from "./editor";
-import { canEditCell, canEditRange, isBlocked, isProtected, isStructureLocked, SHEET_LOCK_DEFAULTS, splitsArray } from "./protection";
+import { canEditCell, canEditRange, isBlocked, isProtected, isStructureLocked, SHEET_LOCK_DEFAULTS } from "./protection";
+import { splitsArray } from "./array-member";
 import { readWorkbook } from "./workbook";
 import type { Sheet, Workbook } from "./model";
 
@@ -195,7 +196,7 @@ describe("array formulas", () => {
     ed.setCellValue("A2", "9");
     await frame();
     expect(ed.getCellValue("A2")).toBe("4");
-    expect(noticeOf(host).textContent).toBe("You can't change part of an array.");
+    expect(noticeOf(host).textContent).toBe("You can't change part of an array formula. Select its whole range to clear it, or edit its first cell.");
     ed.setCellValue("C1", "7"); // a one-cell array is the whole of it
     await frame();
     expect(ed.getCellValue("C1")).toBe("7");

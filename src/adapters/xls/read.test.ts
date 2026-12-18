@@ -89,4 +89,62 @@ describe("odd BIFF streams", () => {
     const bytes = new Uint8Array([...rec(0x0809, [0x80, 5, 0x10, 0, 0, 0, 0, 0]), ...rec(0x000a, [])]);
     expect(readXlsBook(bytes).biff).toBe(5);
   });
+
+  // A BIFF8 workbook stream from its globals and sheet substreams, BOUNDSHEET offsets filled in.
+  const book8 = (sheets: { name: string; type?: number; body: number[]; shift?: number }[], vers = 0x0600): Uint8Array => {
+    const bof = (dt: number) => rec(0x0809, [vers & 255, vers >> 8, dt & 255, dt >> 8, 0, 0, 0, 0, ...(vers >= 0x600 ? [0, 0, 0, 0, 6, 0, 0, 0] : [])]);
+    const name = (n: string) => (vers >= 0x600 ? [n.length, 0] : [n.length]).concat([...n].map((ch) => ch.charCodeAt(0)));
+    const bound = (pos: number, sh: { name: string; type?: number }) => rec(0x0085, [pos & 255, (pos >> 8) & 255, 0, 0, 0, sh.type ?? 0, ...name(sh.name)]);
+    let pos = bof(5).length + sheets.reduce((n, sh) => n + bound(0, sh).length, 0) + 4;
+    const globals = [...bof(5)];
+    for (const sh of sheets) { globals.push(...bound(pos + (sh.shift ?? 0), sh)); pos += sh.body.length; }
+    globals.push(...rec(0x000a, []));
+    return writeCfbStreams([{ name: vers >= 0x600 ? "Workbook" : "Book", data: new Uint8Array([...globals, ...sheets.flatMap((sh) => sh.body)]) }]);
+  };
+  const num = (r: number, c: number, v: number) => rec(0x0203, [r, 0, c, 0, 0, 0, ...f64(v)]);
+  const sheetBody = (cells: number[], withBof = true) => [...(withBof ? rec(0x0809, [0, 6, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0]) : []), ...cells, ...rec(0x000a, [])];
+
+  it("opens a sheet whose BOF is lost or whose BOUNDSHEET points a little off it", () => {
+    const wb = readWorkbook(book8([
+      { name: "Off", body: sheetBody(num(0, 0, 1)), shift: 2 },
+      { name: "NoBof", body: sheetBody(num(1, 1, 2), false) },
+    ]));
+    expect(wb.sheets.map((s) => s.name)).toEqual(["Off", "NoBof"]);
+    expect(getCell(wb.sheets[0]!, 1, 1)?.value).toBe("1");
+    expect(getCell(wb.sheets[1]!, 2, 2)?.value).toBe("2");
+  });
+
+  it("leaves out a sheet with nothing readable and opens the others", () => {
+    const wb = readWorkbook(book8([
+      { name: "Good", body: sheetBody(num(0, 0, 1)) },
+      { name: "Lost", body: rec(0x000a, []) },
+    ]));
+    expect(wb.sheets.map((s) => s.name)).toEqual(["Good"]);
+    expect(wb.xls?.skippedSheets).toEqual(["Lost"]);
+  });
+
+  it("shows a BIFF5 chart-only book from MS Graph with its data sheet as the series", () => {
+    const begin = rec(0x1033, []), end = rec(0x1034, []);
+    const label = (r: number, c: number, t: string) => rec(0x0004, [r, 0, c, 0, 0, 0, 0, t.length, ...[...t].map((ch) => ch.charCodeAt(0))]);
+    const n2 = (r: number, c: number, v: number) => rec(0x0003, [r, 0, c, 0, 0, 0, 0, ...f64(v)]);
+    const chart = [
+      ...rec(0x0809, [0, 5, 0x20, 0, 0, 0, 0, 0]),
+      ...rec(0x1052, [1, 2, 0x10, 0]), ...begin,
+      ...label(0, 1, "Dawn"), ...label(0, 2, "Dusk"), ...label(1, 0, "Percent"), ...n2(1, 1, 0.5), ...n2(1, 2, 2.5),
+      ...end,
+      ...rec(0x1002, new Array(16).fill(0)), ...begin,
+      ...rec(0x1003, [3, 0, 1, 0, 2, 0, 2, 0]), ...begin, ...rec(0x1051, [1, 1, 0, 0, 0, 0, 0, 0]), ...end,
+      ...rec(0x1041, [0, 0, ...new Array(16).fill(0)]), ...begin,
+      ...rec(0x1014, new Array(20).fill(0)), ...begin, ...rec(0x1019, [0, 0, 0, 0]), ...end,
+      ...end,
+      ...end,
+      ...rec(0x000a, []),
+    ];
+    const wb = readWorkbook(book8([{ name: "", type: 2, body: chart }], 0x0500));
+    expect(wb.sheets.map((s) => s.name)).toEqual(["Chart1"]);
+    const ch = wb.sheets[0]!.charts![0]!;
+    expect(ch.kind).toBe("pie");
+    expect(ch.series[0]!.values.cache).toEqual([0.5, 2.5]);
+    expect(ch.categories?.cache).toEqual(["Dawn", "Dusk"]);
+  });
 });

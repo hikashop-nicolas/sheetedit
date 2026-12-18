@@ -122,6 +122,7 @@ const zhTW: Record<string, string> = {
   protectNote: "保護可防止意外編輯，但並非安全措施：此格式不會儲存任何加密，任何試算表工具都能解除保護。",
   protectPasswordNote: "此檔案帶有保護密碼。儲存時會原樣保留，但在此取消保護會直接捨棄該密碼，且不會要求您輸入。",
   protectedCell: "此儲存格已鎖定。請取消保護工作表後再編輯。",
+  arrayPartEdit: "無法變更陣列公式的一部分。請選取整個範圍以清除，或編輯其第一個儲存格。",
   protectedSheet: "工作表受保護時無法執行該動作。",
   protectedStructure: "活頁簿結構受保護，因此無法新增、刪除、重新命名或移動工作表。",
   protectedUnprotectFirst: "請先取消保護工作表，才能變更哪些儲存格被鎖定。",
@@ -566,7 +567,6 @@ const zhTW: Record<string, string> = {
   noteNew: "新附註",
   xlsKeepsOlePictures: "此 .xls 包含 {n} 個內嵌物件：儲存時，每個物件僅保留其圖片。",
   noCellsSheet: "此工作表沒有可編輯的儲存格。",
-  arrayPart: "無法變更陣列的一部分。",
 };
 
 export default zhTW;
