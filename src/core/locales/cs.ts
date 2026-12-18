@@ -41,7 +41,6 @@ const cs: Record<string, string> = {
   xlsDropsSheets: "Tyto listy nelze zachovat a při uložení budou vynechány: {names}.",
   xlsShapeStandIn: "Tvary ({n}) nemají ekvivalent v Excel 97-2003 a uloží se jako nejbližší tvar.",
   xlsChartCombo: "Graf kombinuje typy grafů, které .xls nedokáže spojit: tyto řady se uloží jako hlavní typ grafu.",
-  xlsChartErrorBars: "Vlastní hodnoty chybových úseček nelze uložit do .xls: tyto chybové úsečky budou při uložení vynechány.",
   xlsNoticeClose: "Zavřít",
   linkOpen: "Otevřít odkaz",
   chartInsert: "Vložit graf",

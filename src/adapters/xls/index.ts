@@ -115,7 +115,7 @@ export function xlsSaveWarnings(wb: Workbook): { key: string; n?: number; names?
   if (x.shapes) out.push({ key: "xlsDropsObjects", n: x.shapes });
   if (x.chartDrawings) out.push({ key: "xlsDropsChartDrawings", n: x.chartDrawings });
   if (x.skippedSheets.length) out.push({ key: "xlsDropsSheets", names: x.skippedSheets.join(", ") });
-  let standIn = 0, errBars = false, combo = false;
+  let standIn = 0, combo = false;
   const xy = (k: string | undefined): boolean => k === "scatter" || k === "bubble";
   const round = (k: string | undefined): boolean => k === "pie" || k === "doughnut";
   for (const s of wb.sheets) {
@@ -125,7 +125,6 @@ export function xlsSaveWarnings(wb: Workbook): { key: string; n?: number; names?
     }
     for (const c of s.charts ?? []) {
       for (const ser of c.series) {
-        if (ser.errorBars?.valueType === "cust") errBars = true;
         const k = ser.type ?? c.kind;
         if (k !== c.kind && (round(c.kind) || round(k) || (xy(k) !== xy(c.kind) && !ser.secondaryAxis))) combo = true;
       }
@@ -133,7 +132,6 @@ export function xlsSaveWarnings(wb: Workbook): { key: string; n?: number; names?
   }
   if (standIn) out.push({ key: "xlsShapeStandIn", n: standIn });
   if (combo) out.push({ key: "xlsChartCombo" });
-  if (errBars) out.push({ key: "xlsChartErrorBars" });
   return out;
 }
 

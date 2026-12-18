@@ -41,7 +41,6 @@ const zhTW: Record<string, string> = {
   xlsDropsSheets: "這些工作表無法保留，儲存時將被省略：{names}。",
   xlsShapeStandIn: "{n} 個圖案在 Excel 97-2003 中沒有對應圖案，將儲存為最接近的圖案。",
   xlsChartCombo: "某個圖表混合了 .xls 無法組合的圖表類型：這些數列將以圖表的主要類型儲存。",
-  xlsChartErrorBars: "自訂誤差線數值無法儲存在 .xls 中，儲存時這些誤差線將被省略。",
   xlsNoticeClose: "關閉",
   linkOpen: "開啟連結",
   chartInsert: "插入圖表",

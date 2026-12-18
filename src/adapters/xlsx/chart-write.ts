@@ -74,8 +74,10 @@ function errBarsXml(eb?: ChartErrorBars): string {
   if (!eb) return "";
   const numLit = (vals?: (number | null)[]): string => (vals ? `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${vals.length}"/>${vals.map((v, i) => (v == null ? "" : `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`)).join("")}</c:numLit>` : "");
   const cust = eb.valueType === "cust";
-  const plus = cust ? `<c:plus>${numLit(eb.plus)}</c:plus>` : "";
-  const minus = cust ? `<c:minus>${numLit(eb.minus)}</c:minus>` : "";
+  const side = (vals?: (number | null)[], ref?: string): string =>
+    ref ? `<c:numRef><c:f>${esc(ref)}</c:f>${numLit(vals).replace(/^<c:numLit>(.*)<\/c:numLit>$/, "<c:numCache>$1</c:numCache>")}</c:numRef>` : numLit(vals);
+  const plus = cust ? `<c:plus>${side(eb.plus, eb.plusRef)}</c:plus>` : "";
+  const minus = cust ? `<c:minus>${side(eb.minus, eb.minusRef)}</c:minus>` : "";
   const val = !cust && eb.value != null ? `<c:val val="${eb.value}"/>` : "";
   return `<c:errBars><c:errDir val="y"/><c:errBarType val="${eb.direction ?? "both"}"/><c:errValType val="${eb.valueType}"/><c:noEndCap val="${eb.noEndCap ? 1 : 0}"/>${plus}${minus}${val}</c:errBars>`;
 }

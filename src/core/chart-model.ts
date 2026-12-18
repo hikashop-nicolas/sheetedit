@@ -105,6 +105,9 @@ export interface ChartErrorBars {
   /** Custom per-point magnitudes (valueType "cust"). */
   plus?: (number | null)[];
   minus?: (number | null)[];
+  /** The ranges the custom magnitudes come from, when they are not literals. */
+  plusRef?: string;
+  minusRef?: string;
   noEndCap?: boolean;
 }
 
@@ -172,6 +175,8 @@ export interface ChartModel {
   original?: { partPath?: string; drawingPath?: string; objectDir?: string };
   /** Created or edited in the UI -> written from this model; otherwise preserved untouched. */
   dirty?: boolean;
+  /** Read from a .xls: the shapes and text boxes drawn on the chart, written back with it. */
+  xls?: { objects?: import("../adapters/xls/types").XlsChartObjects };
 }
 
 /** EMU (English Metric Units) per pixel at 96 dpi: 914400 / 96. */

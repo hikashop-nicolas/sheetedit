@@ -41,7 +41,6 @@ const nb: Record<string, string> = {
   xlsDropsSheets: "Disse arkene kan ikke beholdes og utelates når du lagrer: {names}.",
   xlsShapeStandIn: "{n} figur(er) har ingen tilsvarende figur i Excel 97-2003 og lagres som den nærmeste figuren.",
   xlsChartCombo: "Et diagram blander diagramtyper som en .xls-fil ikke kan kombinere: disse seriene lagres som diagrammets hovedtype.",
-  xlsChartErrorBars: "Egendefinerte verdier for feilstolper kan ikke lagres i en .xls-fil: disse feilstolpene utelates når du lagrer.",
   xlsNoticeClose: "Lukk",
   linkOpen: "Åpne lenke",
   chartInsert: "Sett inn diagram",

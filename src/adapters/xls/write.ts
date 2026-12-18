@@ -1,6 +1,7 @@
 // BIFF8 writer: a workbook model (with its xlsx style pool) as an Excel 97-2003 .xls compound file.
 // Styles are rebuilt from the live styles.xml so every edit made through the xlsx paths lands in
 // the XF / FONT / FORMAT tables; formulas are compiled to tokens with their cached results.
+import type { ChartModel } from "../../core/chart-model";
 import type { Cell, CfRule, Sheet, SheetControl, SheetShape, TextRun, Workbook } from "../../core/model";
 import { activeXObjBody, CAPTION_GRBIT, ctlObjBody, type CtlWriteEnv, newControlShape, ungroupedShape, withPib } from "./control";
 import { geomOf } from "../xlsx/shape-read";
@@ -306,7 +307,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     if (sheetChart) {
       const a = sheetChart.anchor;
       const w = Math.max(100, a.toColOff - a.fromColOff), h = Math.max(100, a.toRowOff - a.fromRowOff);
-      rs.bytes(writeChartStream(sheetChart, chartEnv(si), { w: w * 0.75, h: h * 0.75 }, { sheet: true, codeName: s.codeName }));
+      rs.bytes(writeChartStream(sheetChart, chartEnv(si), { w: w * 0.75, h: h * 0.75 }, { sheet: true, codeName: s.codeName, objects: chartObjects(sheetChart) }));
       return { rs, indexAt: -1, dbcells: [], defColAt: 0 };
     }
     const env = envFor(si);
@@ -593,7 +594,9 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     // ActiveX controls go back only with the persisted data they were read with.
     const controls = (s.controls ?? []).filter((c) => !c.activeX || (c.xls?.progId && c.activeXBinPath && wb.files[c.activeXBinPath])).slice(0, 1000);
     if (!notes.length && !pics.length && !charts.length && !shapes.length && !controls.length) return;
-    const dg = drawings.length + 1;
+    // Reserved now: the charts written below take the next drawing ids for their own objects.
+    const dg = drawings.length + 1, entry = { dg, shapes: 0 };
+    drawings.push(entry);
     const spid = (k: number): number => dg * 1024 + k;
     // A shape container with its OBJ, and its TXO or chart substream; groups hold their members.
     type Txo = { text: string; runs: [number, number][]; grbit: number; rot: number };
@@ -642,7 +645,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
       let wPx = a.toColOff - a.fromColOff, hPx = a.toRowOff - a.fromRowOff;
       for (let c = a.fromCol; c < a.toCol; c++) wPx += colPx(c);
       for (let r = a.fromRow; r < a.toRow; r++) hPx += rowPx(r);
-      const stream = writeChartStream(ch, chartEnv(si), { w: Math.max(10, wPx * 0.75), h: Math.max(10, hPx * 0.75) });
+      const stream = writeChartStream(ch, chartEnv(si), { w: Math.max(10, wPx * 0.75), h: Math.max(10, hPx * 0.75) }, { objects: chartObjects(ch) });
       items.push({ sp: container(0xf004, sp).out().slice(), obj: cmo(5, nextId()), chart: stream });
     }
     // Shapes: untouched ones go back as read, groups with them; the others are built from the model.
@@ -760,7 +763,7 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
       const obj = cmo(0x19, id, 0x4011).u16(0x0d).u16(0x16).bytes(md5(new TextEncoder().encode(`${si}:${n.r}:${n.c}`))).u16(0).u32(0);
       items.push({ sp: container(0xf004, sp).out().slice(0, -8), obj, txo: { text: n.text, runs: [[0, 0]], grbit: 0x0212, rot: 0 } });
     }
-    drawings.push({ dg, shapes: k });
+    entry.shapes = k;
     // Patriarch group, then the shapes; the containers' lengths span every MSODRAWING record.
     const patriarch = new Bytes();
     escher(patriarch, 0xf009, 1, 0, body().zeros(16));
@@ -805,8 +808,8 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     return { text, runs: [[0, ifnt(f)]], grbit, rot: 0 };
   }
 
-  function writeTxo(rs: RecStream, txo: { text: string; runs: [number, number][]; grbit: number; rot: number }): void {
-    rs.rec(0x00ec, body().u16(0).u16(0xf00d).u32(0));
+  function writeTxo(rs: RecStream, txo: { text: string; runs: [number, number][]; grbit: number; rot: number }, box = true): void {
+    if (box) rs.rec(0x00ec, body().u16(0).u16(0xf00d).u32(0));
     const t = txo.text.replace(/\r?\n/g, "\n").slice(0, 32767);
     const runs = txo.runs.filter(([ich]) => ich < t.length);
     if (t.length && (!runs.length || runs[0]![0] !== 0)) runs.unshift([0, runs[0]?.[1] ?? 0]);
@@ -819,6 +822,38 @@ export function writeXls(wb: Workbook, report: XlsWriteReport = { droppedFormula
     const rb = body();
     for (const [ich, f] of runs.slice(0, 1000)) rb.u16(ich).u16(f).u32(0);
     rs.rec(0x003c, rb.u16(t.length).u16(0).u32(0));
+  }
+
+  /** A chart's own drawing objects as read, renumbered into a drawing of their own. */
+  function chartObjects(ch: ChartModel): Uint8Array | undefined {
+    const o = ch.xls?.objects;
+    if (!o?.recs.length) return undefined;
+    // The OfficeArt stream runs through the MSODRAWING records and the CONTINUEs after OBJ / TXO.
+    const recs = o.recs.map((r) => ("data" in r ? { ...r, data: r.type === 0x5d ? r.data : r.data.slice(), conts: r.conts.map((c) => c.slice()) } : { ...r, extra: r.extra.map((c) => c.slice()) }));
+    const segs = recs.flatMap((r) => ("data" in r ? (r.type === 0x5d ? r.conts : [r.data, ...r.conts]) : r.extra));
+    const all = new Uint8Array(segs.reduce((n, s) => n + s.length, 0));
+    let at = 0;
+    for (const s of segs) { all.set(s, at); at += s.length; }
+    const dg = drawings.length + 1;
+    const pib = (old: number): number | undefined => { const b = o.blips.get(old); return b ? blipOf(bytesUri(b.bytes, b.ext)) ?? undefined : undefined; };
+    const n = renumberDrawing(all, dg, pib);
+    if (n == null) return undefined;
+    drawings.push({ dg, shapes: n });
+    at = 0;
+    for (const s of segs) { s.set(all.subarray(at, at + s.length)); at += s.length; }
+    const rs = new RecStream();
+    const conts = (list: Uint8Array[]): void => { for (const c of list) rs.rec(0x003c, c); };
+    for (const r of recs) {
+      if (!("data" in r)) {
+        const runs = r.txo.runs.map((x): [number, number] => [x.ich, x.font ? ifnt({ ...x.font, color: x.font.color ? palette.index(x.font.color, 0x7fff) : 0x7fff }) : 0]);
+        writeTxo(rs, { ...r.txo, runs }, false);
+        conts(r.extra);
+      } else if (r.type === 0x5d) {
+        rs.rec(0x005d, "macro" in r ? withObjMacro(r.data, r.macro ? macroRgce(r.macro) : null) : r.data);
+        conts(r.conts);
+      } else { rs.rec(r.type, r.data); conts(r.conts); }
+    }
+    return rs.out().slice();
   }
 
   /** Whether a control moved since it was read. */
@@ -1253,6 +1288,57 @@ function stripTextbox(raw: Uint8Array): Uint8Array {
   const kids = spChildren(raw);
   const last = kids[kids.length - 1];
   return last && last[0] === 0xf00d && last[1] + last[2] === raw.length ? raw.subarray(0, last[1] - 8) : raw;
+}
+
+/** Give a drawing's shapes the ids of drawing `dg` (connector rules follow) and new BLIP indexes.
+    Returns the shape count, or null when the stream does not parse or holds too many shapes. */
+function renumberDrawing(d: Uint8Array, dg: number, pib: (old: number) => number | undefined): number | null {
+  const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const ids = new Map<number, number>();
+  const fdgs: number[] = [], rules: number[] = [];
+  let ok = true;
+  const walk = (from: number, to: number): void => {
+    for (let p = from; p + 8 <= to && ok;) {
+      const vi = dv.getUint16(p, true), type = dv.getUint16(p + 2, true), len = dv.getUint32(p + 4, true);
+      // A container's length may run past this stream (its tail rides in later records).
+      const end = Math.min(to, p + 8 + len);
+      if ((vi & 0xf) === 0xf) walk(p + 8, end);
+      else if (type === 0xf008 && len >= 8) fdgs.push(p);
+      else if (type === 0xf00a && len >= 4 && p + 12 <= to) { const old = dv.getUint32(p + 8, true); if (!ids.has(old)) ids.set(old, dg * 1024 + ids.size); dv.setUint32(p + 8, ids.get(old)!, true); }
+      else if (type === 0xf017 && len >= 16 && p + 24 <= to) rules.push(p);
+      else if ((type === 0xf00b || type === 0xf122 || type === 0xf121) && end === p + 8 + len) {
+        for (let i = 0; i < vi >> 4 && p + 14 + i * 6 <= end; i++) {
+          const q = p + 8 + i * 6, pid = dv.getUint16(q, true) & 0x3fff;
+          if (pid === 0x104 || pid === 0x186) { const n = pib(dv.getUint32(q + 2, true)); if (n != null) dv.setUint32(q + 2, n, true); }
+        }
+      }
+      if (len > d.length) ok = false;
+      p = p + 8 + len;
+    }
+  };
+  walk(0, d.length);
+  if (!ok || !fdgs.length || ids.size > 1023) return null;
+  for (const p of fdgs) {
+    dv.setUint16(p, (dv.getUint16(p, true) & 0xf) | (dg << 4), true);
+    dv.setUint32(p + 8, ids.size, true);
+    dv.setUint32(p + 12, dg * 1024 + ids.size - 1, true);
+  }
+  for (const p of rules) for (const o of [12, 16, 20]) { const n = ids.get(dv.getUint32(p + o, true)); if (n != null) dv.setUint32(p + o, n, true); }
+  return ids.size;
+}
+
+/** An OBJ with its ftMacro replaced (or dropped when the macro cannot be written). */
+function withObjMacro(d: Uint8Array, rgce: Uint8Array | null): Uint8Array {
+  const out = new Bytes();
+  for (let p = 0; p + 4 <= d.length;) {
+    const ft = d[p]! | (d[p + 1]! << 8), cb = d[p + 2]! | (d[p + 3]! << 8);
+    if (ft === 0x13 || ft === 0) { out.bytes(d.subarray(p)); break; }
+    if (ft === 0x04) {
+      if (rgce) { const f = new Bytes().u16(rgce.length).u32(0).bytes(rgce); if (f.len & 1) f.u8(0); out.u16(4).u16(f.len).bytes(f.out()); }
+    } else out.bytes(d.subarray(p, p + 4 + cb));
+    p += 4 + cb;
+  }
+  return out.out().slice();
 }
 
 function escher(out: Bytes, type: number, ver: number, inst: number, data: Bytes): void {

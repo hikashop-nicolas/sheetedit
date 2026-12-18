@@ -41,7 +41,6 @@ const hr: Record<string, string> = {
   xlsDropsSheets: "Ovi se listovi ne mogu zadržati i izostavljaju se pri spremanju: {names}.",
   xlsShapeStandIn: "Oblici ({n}) nemaju ekvivalent u programu Excel 97-2003 i spremaju se kao najsličniji oblik.",
   xlsChartCombo: "Grafikon kombinira vrste grafikona koje .xls ne može spojiti: ti se nizovi spremaju kao glavna vrsta grafikona.",
-  xlsChartErrorBars: "Prilagođene vrijednosti trake pogreške ne mogu se pohraniti u .xls: te se trake pogreške izostavljaju pri spremanju.",
   xlsNoticeClose: "Odbaci",
   linkOpen: "Otvori poveznicu",
   chartInsert: "Umetni grafikon",
