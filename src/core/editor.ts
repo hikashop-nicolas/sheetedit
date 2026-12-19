@@ -737,6 +737,7 @@ export function createSheetEditor(
     const ly = gridScroll.scrollTop + py / old;
     zoomLevel = next;
     gridScroll.style.zoom = next === 1 ? "" : String(next);
+    setStripRange(gridScroll);
     gridScroll.scrollLeft = Math.max(0, lx - px / next);
     gridScroll.scrollTop = Math.max(0, ly - py / next);
     renderWindow(true);
@@ -1464,6 +1465,8 @@ export function createSheetEditor(
     const onMove = (ev: PointerEvent) => {
       const w = Math.max(24, Math.round(startW + (ev.clientX - x0) / zoomLevel));
       colEl.style.width = `${w}px`;
+      const mirror = stripColOf.get(colEl);
+      if (mirror) mirror.style.width = `${w}px`;
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
@@ -1493,6 +1496,8 @@ export function createSheetEditor(
     const onMove = (ev: PointerEvent) => {
       const h = Math.max(16, Math.round(startH + (ev.clientY - y0) / zoomLevel));
       rowEl.style.height = `${h}px`;
+      const mirror = stripRowOf.get(rowEl as HTMLTableRowElement);
+      if (mirror) mirror.style.height = `${h}px`;
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
@@ -3577,7 +3582,7 @@ export function createSheetEditor(
     /** Which quadrant this is: row band 0/1 (above/below a row split), column band 0/1. */
     band: { r: 0 | 1; c: 0 | 1 };
     /** The drawn window's scrolling rows and spacers, so a scroll can patch it rather than redraw. */
-    rows?: { els: Map<number, HTMLTableRowElement>; top: HTMLTableRowElement; bottom: HTMLTableRowElement; fr: number; fz: { fr: number; fc: number; headerH: number } };
+    rows?: { els: Map<number, HTMLTableRowElement>; top: HTMLTableRowElement; bottom: HTMLTableRowElement; fr: number; fz: { fr: number; fc: number; headerH: number }; strip?: { top: HTMLTableRowElement; bottom: HTMLTableRowElement } };
   }
   const newPane = (scrollEl: HTMLElement, r: 0 | 1, c: 0 | 1): Pane =>
     ({ scrollEl, tableEl: null, winR1: 1, winR2: 0, winC1: 1, winC2: 0, inputs: new Map(), tds: new Map(), header: r === 0, rowHeader: c === 0, band: { r, c } });
@@ -5398,6 +5403,50 @@ export function createSheetEditor(
     return wrap;
   };
 
+  // Sticky header cells cost every scroll frame on a phone, so plain sheets draw headers in strips
+  // held by scroll-driven animations; the table keeps empty gaps for them. Freezes stay sticky.
+  const stripsSupported = typeof CSS !== "undefined" && !!CSS.supports?.("animation-timeline", "scroll()");
+  let stripRows = false; // the pane being built puts its row numbers in the row strip
+  const stripRowOf = new WeakMap<HTMLTableRowElement, HTMLTableRowElement>(); // table row -> its number's row
+  const stripColOf = new WeakMap<HTMLElement, HTMLElement>(); // table col -> header strip col
+  type Strips = { col: HTMLElement; colTable: HTMLTableElement; row: HTMLElement; rowTable: HTMLTableElement; corner: HTMLElement; cornerTable: HTMLTableElement };
+  const stripsOf = new WeakMap<HTMLElement, Strips>();
+  const stripsFor = (scrollEl: HTMLElement): Strips => {
+    let st = stripsOf.get(scrollEl);
+    if (!st) {
+      const part = (cls: string): [HTMLElement, HTMLTableElement] => {
+        const box = document.createElement("div");
+        box.className = `sheetedit-strip ${cls}`;
+        const table = document.createElement("table");
+        table.className = "sheetedit-table sheetedit-striptable";
+        box.append(table);
+        return [box, table];
+      };
+      const [col, colTable] = part("sheetedit-colstrip");
+      const [row, rowTable] = part("sheetedit-rowstrip");
+      const [corner, cornerTable] = part("sheetedit-cornerstrip");
+      st = { col, colTable, row, rowTable, corner, cornerTable };
+      stripsOf.set(scrollEl, st);
+    }
+    return st;
+  };
+  const dropStrips = (scrollEl: HTMLElement): void => {
+    const st = stripsOf.get(scrollEl);
+    if (st) for (const el of [st.col, st.row, st.corner]) el.remove();
+  };
+  /** The animations move the strips by the scroll range, which they cannot read themselves. */
+  const setStripRange = (el: HTMLElement): void => {
+    if (!stripsOf.get(el)?.col.isConnected) return;
+    el.style.setProperty("--se-maxy", String(Math.max(0, el.scrollHeight - el.clientHeight)));
+    el.style.setProperty("--se-maxx", String(Math.max(0, el.scrollWidth - el.clientWidth)));
+  };
+  const spacerRow = (h: number): HTMLTableRowElement => {
+    const tr = document.createElement("tr");
+    tr.appendChild(document.createElement("td")); // as the table's own spacers: an empty th is not 0 tall
+    tr.style.height = `${h}px`;
+    return tr;
+  };
+
   const buildRow = (sheet: Sheet, r: number, c1: number, c2: number, fz: { fr: number; fc: number; headerH: number }): HTMLTableRowElement => {
     const tr = document.createElement("tr");
     const withRowNums = cur.rowHeader; // the band right of a column split continues past them
@@ -5432,7 +5481,16 @@ export function createSheetEditor(
       rn.style.top = `${rowTop}px`;
       rn.style.zIndex = "7"; // a frozen row's number sticks above its own frozen cells
     }
-    if (withRowNums) tr.appendChild(rn);
+    if (withRowNums && stripRows) {
+      // The number goes in the row strip; the table keeps an empty cell as wide.
+      const gap = document.createElement("td"); // a th would be sticky, which is what the strips avoid
+      gap.className = "sheetedit-rngap";
+      tr.appendChild(gap);
+      const srow = document.createElement("tr");
+      srow.style.height = tr.style.height;
+      srow.appendChild(rn);
+      stripRowOf.set(tr, srow);
+    } else if (withRowNums) tr.appendChild(rn);
     // Frozen columns: always rendered (independent of the horizontal window), sticky-left.
     for (let c = 1; c <= fz.fc; c++) {
       const start = mergeStartAt.get(key(r, c));
@@ -5544,9 +5602,12 @@ export function createSheetEditor(
     const ec1 = Math.max(c1, fc + 1); // horizontal window starts after the frozen columns
     const er1 = Math.max(r1, fr + 1); // vertical window starts after the frozen rows
 
+    const strips = stripsSupported && panes.length === 1 && !fr && !fc && cur.header && cur.rowHeader;
+    stripRows = strips;
+
     // A vertical scroll within reach of the drawn rows: keep the rows that stay, build the new ones.
     const kept = cur.rows;
-    if (!force && kept && kept.top.parentNode === tableEl && kept.fr === fr && c1 === cur.winC1 && c2 === cur.winC2 && !sheet.merges?.length && r1 <= cur.winR2 && r2 >= cur.winR1) {
+    if (!force && kept && kept.top.parentNode === tableEl && !!kept.strip === strips && kept.fr === fr && c1 === cur.winC1 && c2 === cur.winC2 && !sheet.merges?.length && r1 <= cur.winR2 && r2 >= cur.winR1) {
       for (const [r, tr] of kept.els) {
         if (r >= er1 && r <= r2) continue;
         for (const td of tr.querySelectorAll<HTMLElement>("td[data-rc]")) {
@@ -5554,14 +5615,25 @@ export function createSheetEditor(
           cur.inputs.delete(td.dataset.rc!);
         }
         tr.remove();
+        stripRowOf.get(tr)?.remove();
         kept.els.delete(r);
       }
       const oldR1 = Math.max(cur.winR1, fr + 1);
       const first = kept.top.nextSibling;
-      for (let r = er1; r <= r2 && r < oldR1; r++) if (rowShown(sheet, r)) { const tr = buildRow(sheet, r, ec1, c2, kept.fz); tableEl.insertBefore(tr, first); kept.els.set(r, tr); }
-      for (let r = Math.max(er1, cur.winR2 + 1); r <= r2; r++) if (rowShown(sheet, r)) { const tr = buildRow(sheet, r, ec1, c2, kept.fz); tableEl.insertBefore(tr, kept.bottom); kept.els.set(r, tr); }
+      const sp = kept.strip;
+      const sFirst = sp?.top.nextSibling ?? null;
+      const put = (tr: HTMLTableRowElement, before: Node | null, sBefore: Node | null): void => {
+        tableEl.insertBefore(tr, before);
+        if (sp) sp.top.parentNode!.insertBefore(stripRowOf.get(tr)!, sBefore);
+      };
+      for (let r = er1; r <= r2 && r < oldR1; r++) if (rowShown(sheet, r)) { const tr = buildRow(sheet, r, ec1, c2, kept.fz); put(tr, first, sFirst); kept.els.set(r, tr); }
+      for (let r = Math.max(er1, cur.winR2 + 1); r <= r2; r++) if (rowShown(sheet, r)) { const tr = buildRow(sheet, r, ec1, c2, kept.fz); put(tr, kept.bottom, sp?.bottom ?? null); kept.els.set(r, tr); }
       kept.top.style.height = `${Math.max(0, yOfRow(er1) - yOfRow(fr + 1))}px`;
       kept.bottom.style.height = `${Math.max(0, yOfRow(totalRows + 1) - yOfRow(r2 + 1))}px`;
+      if (sp) {
+        sp.top.style.height = kept.top.style.height;
+        sp.bottom.style.height = kept.bottom.style.height;
+      }
       cur.winR1 = r1;
       cur.winR2 = r2;
       // The table was never emptied, so the scroll position needs no restoring; reading it here
@@ -5639,7 +5711,33 @@ export function createSheetEditor(
     for (let c = ec1; c <= c2; c++) if (!sheet.hiddenCols?.has(c)) head.appendChild(makeColHead(c, colElByC.get(c)!));
     head.appendChild(document.createElement("th")); // right spacer
     // The pane below a split continues under the header the top pane already draws.
-    if (cur.header) tableEl.appendChild(head);
+    const st = strips ? stripsFor(cur.scrollEl) : null;
+    let stripHeadH = 0;
+    if (st) {
+      if (!st.col.isConnected) cur.scrollEl.append(st.col, st.row, st.corner);
+      // The corner stays put on both axes; the header row keeps an empty cell in its place.
+      const lead = document.createElement("td");
+      lead.className = "sheetedit-rngap";
+      const cornerRow = document.createElement("tr");
+      cornerRow.appendChild(head.replaceChild(lead, corner));
+      const cornerCols = document.createElement("colgroup");
+      cornerCols.appendChild(document.createElement("col")).style.width = `${rnW()}px`;
+      st.cornerTable.replaceChildren(cornerCols, cornerRow);
+      st.cornerTable.style.width = `${rnW()}px`;
+      const headCols = colgroup.cloneNode(true) as HTMLElement;
+      colgroup.childNodes.forEach((col, i) => stripColOf.set(col as HTMLElement, headCols.childNodes[i] as HTMLElement));
+      st.colTable.replaceChildren(headCols, head);
+      st.colTable.style.width = tableEl.style.width;
+      stripHeadH = head.offsetHeight; // the table leaves a gap this tall for it
+      cornerRow.style.height = `${stripHeadH}px`;
+      const gap = spacerRow(stripHeadH);
+      gap.className = "sheetedit-headgap";
+      (gap.firstChild as HTMLTableCellElement).colSpan = fc + (c2 - ec1 + 1) + 3;
+      tableEl.appendChild(gap);
+    } else {
+      dropStrips(cur.scrollEl);
+      if (cur.header) tableEl.appendChild(head);
+    }
 
     // Frozen rows stick just below the header; measure the header height only when
     // needed (the read forces a layout on the still-empty table).
@@ -5651,13 +5749,31 @@ export function createSheetEditor(
     topSpacer.appendChild(document.createElement("td")).colSpan = cellCols;
     topSpacer.style.height = `${Math.max(0, yOfRow(er1) - yOfRow(fr + 1))}px`;
     tableEl.appendChild(topSpacer);
+    let stripSpacers: { top: HTMLTableRowElement; bottom: HTMLTableRowElement } | undefined;
+    if (st) {
+      const numCols = document.createElement("colgroup");
+      numCols.appendChild(document.createElement("col")).style.width = `${rnW()}px`;
+      stripSpacers = { top: spacerRow(0), bottom: spacerRow(0) };
+      stripSpacers.top.style.height = topSpacer.style.height;
+      st.rowTable.replaceChildren(numCols, spacerRow(stripHeadH), stripSpacers.top);
+      st.rowTable.style.width = `${rnW()}px`;
+    }
     const els = new Map<number, HTMLTableRowElement>();
-    for (let r = er1; r <= r2; r++) if (rowShown(sheet, r)) els.set(r, tableEl.appendChild(buildRow(sheet, r, ec1, c2, fz)));
+    for (let r = er1; r <= r2; r++) {
+      if (!rowShown(sheet, r)) continue;
+      const tr = tableEl.appendChild(buildRow(sheet, r, ec1, c2, fz));
+      els.set(r, tr);
+      if (st) st.rowTable.appendChild(stripRowOf.get(tr)!);
+    }
     const bottomSpacer = document.createElement("tr");
     bottomSpacer.appendChild(document.createElement("td")).colSpan = cellCols;
     bottomSpacer.style.height = `${Math.max(0, yOfRow(totalRows + 1) - yOfRow(r2 + 1))}px`;
     tableEl.appendChild(bottomSpacer);
-    cur.rows = { els, top: topSpacer, bottom: bottomSpacer, fr, fz };
+    if (st && stripSpacers) {
+      stripSpacers.bottom.style.height = bottomSpacer.style.height;
+      st.rowTable.appendChild(stripSpacers.bottom);
+    }
+    cur.rows = { els, top: topSpacer, bottom: bottomSpacer, fr, fz, strip: stripSpacers };
 
     cur.winR1 = r1;
     cur.winR2 = r2;
@@ -5668,6 +5784,7 @@ export function createSheetEditor(
     // the spacers are back, so put it back too.
     if (scroller.scrollTop !== keepTop) scroller.scrollTop = keepTop;
     if (scroller.scrollLeft !== keepLeft) scroller.scrollLeft = keepLeft;
+    if (st) setStripRange(scroller);
 
     if (pin) {
       const inp = inputAt(key(pin.r, pin.c));
@@ -6418,6 +6535,7 @@ export function createSheetEditor(
     rowsUnbounded = false;
     colsUnbounded = false;
     fillScreen();
+    setStripRange(gridScroll); // a taller or narrower viewport changes the scroll range
   };
   window.addEventListener("resize", onWindowResize);
 

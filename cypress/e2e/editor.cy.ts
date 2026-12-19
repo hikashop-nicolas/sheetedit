@@ -280,4 +280,32 @@ describe("sheetedit", () => {
       cy.window().its("seChangeCount").should("be.greaterThan", 0);
     });
   });
+
+  it("keeps the header strips beside their cells while scrolling", () => {
+    const rows = Array.from({ length: 300 }, (_, i) => `<tr><td>Row ${i + 1}</td><td>${i + 1}</td><td>x</td></tr>`).join("");
+    cy.visit("/");
+    cy.get("#file").selectFile({ contents: Cypress.Buffer.from(`<html><body><table>${rows}</table></body></html>`), fileName: "rows.xls" }, { force: true });
+    cy.get('input[aria-label="A1"]', { timeout: TIMEOUT }).should("have.value", "Row 1");
+    cy.get(".sheetedit-colstrip th.colhead").should("exist"); // Chrome draws the headers in strips
+    cy.get(".sheetedit-table:not(.sheetedit-striptable) th.rownum").should("not.exist");
+    const aligned = () => cy.get(".sheetedit-grid").first().should(($g) => {
+      const box = $g[0]!.getBoundingClientRect();
+      for (const th of $g[0]!.querySelectorAll<HTMLElement>(".sheetedit-rowstrip th.rownum")) {
+        const input = $g[0]!.querySelector(`input[aria-label="A${th.dataset.r}"]`);
+        if (!input) continue;
+        const a = th.getBoundingClientRect(), b = input.closest("td")!.getBoundingClientRect();
+        expect(Math.abs(a.top - b.top), `row ${th.dataset.r} beside its cells`).to.be.lessThan(1.5);
+        expect(Math.abs(a.left - box.left), `row ${th.dataset.r} at the left edge`).to.be.lessThan(1.5);
+      }
+      const b = $g[0]!.querySelector<HTMLElement>('.sheetedit-colstrip th.colhead[data-c="2"]')!.getBoundingClientRect();
+      const cell = $g[0]!.querySelector('input[aria-label^="B"]')!.closest("td")!.getBoundingClientRect();
+      expect(Math.abs(b.left - cell.left), "column B above its cells").to.be.lessThan(1.5);
+      expect(Math.abs(b.top - box.top), "header at the top edge").to.be.lessThan(1.5);
+    });
+    aligned();
+    cy.get(".sheetedit-grid").first().then(($g) => { $g[0]!.scrollTo(120, 2500); }).wait(300);
+    aligned();
+    cy.get('.sheetedit-rowstrip th.rownum[data-r="130"]').click();
+    cy.get('input[aria-label="C130"]').closest("td").should("have.class", "sheetedit-sel");
+  });
 });
