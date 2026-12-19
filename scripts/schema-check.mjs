@@ -37,7 +37,8 @@ function ensureSchemas() {
   mkdirSync(CACHE, { recursive: true });
   const work = join(tmpdir(), `ooxml-xsd-${process.pid}`);
   mkdirSync(work, { recursive: true });
-  execFileSync("curl", ["-sSL", "-o", join(work, "part4.zip"), PART4]);
+  // The site is slow or unreachable at times: retry rather than fail on one bad minute.
+  execFileSync("curl", ["-sSL", "--fail", "--connect-timeout", "30", "--max-time", "600", "--retry", "4", "--retry-all-errors", "--retry-delay", "15", "-o", join(work, "part4.zip"), PART4]);
   execFileSync("unzip", ["-o", "-q", join(work, "part4.zip"), "OfficeOpenXML-XMLSchema-Transitional.zip", "-d", work]);
   execFileSync("unzip", ["-o", "-q", join(work, "OfficeOpenXML-XMLSchema-Transitional.zip"), "-d", CACHE]);
   rmSync(work, { recursive: true, force: true });

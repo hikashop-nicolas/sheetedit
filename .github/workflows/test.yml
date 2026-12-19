@@ -27,6 +27,11 @@ jobs:
       # the input rather than demanding a perfect file, since real workbooks are not: only a
       # violation the original did not have is one this project introduced.
       - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+      # The schemas come from ecma-international.org, which is not always reachable: keep them.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/ooxml-xsd
+          key: ooxml-xsd-ecma-376-4-5th-edition
       - run: npm run check:schema
       # A second reader, in another language, sharing no code with this one: does openpyxl
       # understand an authored workbook the way sheetedit meant it?
