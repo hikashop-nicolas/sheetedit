@@ -5239,123 +5239,142 @@ export function createSheetEditor(
         td.addEventListener("mouseenter", () => showComment(td, cell.comments!));
         td.addEventListener("mouseleave", hideComment);
       }
-      const ki = key(r, c);
       if (isEditing(r, c)) td.classList.add("editing"); // a re-render must not drop the caret's cell out of edit
-      // Shift-click extends the selection from the anchor (no caret/edit).
-      let wasActive = false;
-      input.addEventListener("mousedown", (e) => {
-        if (e.shiftKey) {
-          e.preventDefault();
-          selectCell(r, c, true);
-          wasActive = false; // extending a range is not a caret placement, whatever came before it
-          return;
-        }
-        // A click on the cell that already holds the caret places a caret in its text; the click
-        // that brought the caret here only selects, as it does in Excel.
-        wasActive = activeCell?.r === r && activeCell.c === c;
-      });
-      input.addEventListener("click", () => {
-        if (wasActive && !justDragged) beginEditing(r, c);
-      });
-      input.addEventListener("dblclick", () => beginEditing(r, c));
-      input.addEventListener("focus", () => {
-        if (justDragged) {
-          input.blur(); // a range was just drag-selected; do not enter edit on the trailing tap
-          return;
-        }
-        selectCell(r, c, false); // tapping a cell selects it; toolbar styles target the selection
-        activeCell = { r, c };
-        syncNameBox();
-        // Show the editable underlying value (formula or raw), not the formatted display.
-        if (skipFocusValue) skipFocusValue = false;
-        else input.value = rawOf(r, c);
-        fxbar.setValue(input.value);
-      });
-      input.addEventListener("input", () => {
-        fxbar.setValue(input.value);
-        beginEditing(r, c); // the text is changing: the input, not the overlay, is what the cell shows
-      });
-      let cancelEdit = false;
-      const commit = (e?: FocusEvent) => {
-        // A re-render may have replaced this input while it was focused; a late blur
-        // on the stale element must not commit its outdated value.
-        if (cur.inputs.get(ki) !== input) return;
-        refocusAfter(e);
-        if (barGrab) return; // focus is moving into the formula bar: the edit continues there
-        endEditing();
-        if (cancelEdit) {
-          // Escape: discard whatever is in the input, restore the display.
-          cancelEdit = false;
-          input.value = displayValue(sheet, r, c);
-          return;
-        }
-        const raw = input.value;
-        const before = rawOf(r, c);
-        if (raw === before || raw === singleLine(before)) {
-          input.value = displayValue(sheet, r, c);
-          return;
-        }
-        commitValue(r, c, fromTyped(raw));
-        input.value = displayValue(sheet, r, c);
-        input.parentElement?.classList.toggle("num", getCell(sheet, r, c)?.kind === "n");
-      };
-      input.addEventListener("blur", commit);
-      // Typing into a cell that is only selected replaces its content, as in Excel; the click
-      // that selected it may have left a caret anywhere in the text.
-      const replaceIfSelected = (): void => {
-        if (isEditing(r, c)) return;
-        input.select();
-        beginEditing(r, c);
-      };
-      input.addEventListener("compositionstart", replaceIfSelected);
-      // Phone keyboards often send text without a usable keydown (key "Unidentified").
-      input.addEventListener("beforeinput", (e) => {
-        if (e.inputType.startsWith("insert") && e.inputType !== "insertCompositionText") replaceIfSelected();
-      });
-      input.addEventListener("keydown", (e) => {
-        if ((e.key.length === 1 || e.key === "Dead") && !e.metaKey && (!e.ctrlKey || e.altKey)) replaceIfSelected();
-        const moveTo = (rr: number, cc: number) => {
-          if (rr < 1 || cc < 1 || rr > totalRows || cc > totalCols) return;
-          e.preventDefault();
-          input.blur();
-          focusCell(rr, cc);
-        };
-        if (e.key === "F2") {
-          // Excel's key for "edit this cell": the caret goes to the end of what is there.
-          e.preventDefault();
-          beginEditing(r, c);
-          const end = input.value.length;
-          try { input.setSelectionRange(end, end); } catch { /* selection is best-effort */ }
-        } else if (e.key === "Enter") {
-          e.preventDefault();
-          input.blur();
-          if (r + 1 <= totalRows) focusCell(r + 1, c);
-        } else if (e.key === "Escape") {
-          cancelEdit = true;
-          input.blur();
-        } else if (e.key === "ArrowDown") moveTo(r + 1, c);
-        else if (e.key === "ArrowUp") moveTo(r - 1, c);
-        // Left/right leave the cell only from the caret's edge, so in-cell editing stays natural.
-        else if (e.key === "ArrowLeft" && input.selectionStart === 0 && input.selectionEnd === 0) moveTo(r, c - 1);
-        else if (e.key === "ArrowRight" && input.selectionStart === input.value.length && input.selectionEnd === input.value.length) moveTo(r, c + 1);
-        else if (e.key === "Home" && (e.ctrlKey || e.metaKey)) moveTo(1, 1);
-        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-          // Mid-edit, native text undo applies; otherwise grid-level undo/redo.
-          if (input.value === rawOf(r, c)) {
-            e.preventDefault();
-            if (e.shiftKey) doRedo();
-            else doUndo();
-          }
-        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
-          e.preventDefault();
-          doRedo();
-        }
-      });
       td.appendChild(input);
       buildCellOverlay(td, sheet, cell, r, c);
-      cur.inputs.set(ki, input);
+      cur.inputs.set(key(r, c), input);
       return td;
   };
+
+  /**
+   * The cell inputs' events, handled once per pane instead of by listeners on every input, so a
+   * redraw while scrolling builds plain elements. Capture keeps them ahead of other handlers.
+   */
+  let wasActiveInput: HTMLInputElement | null = null; // the caret was already on this cell at mousedown
+  let cancelInput: HTMLInputElement | null = null; // Escape: its blur discards the typed text
+  const cellEvents = (pane: Pane): void => {
+    type At = { input: HTMLInputElement; r: number; c: number };
+    // Only a pane's current cell inputs: a stale one (replaced by a re-render) is ignored.
+    const cellOf = (t: EventTarget | null): At | null => {
+      if (!(t instanceof HTMLInputElement)) return null;
+      const rc = t.parentElement?.dataset.rc;
+      if (!rc || pane.inputs.get(rc) !== t) return null;
+      const [r, c] = rc.split(":").map(Number);
+      return { input: t, r: r!, c: c! };
+    };
+    const on = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K], at: At) => void): void =>
+      pane.scrollEl.addEventListener(type, (e) => {
+        const at = cellOf(e.target);
+        if (at) fn(e as HTMLElementEventMap[K], at);
+      }, true);
+    // Shift-click extends the selection from the anchor (no caret/edit).
+    on("mousedown", (e, { input, r, c }) => {
+      if (e.shiftKey) {
+        e.preventDefault();
+        selectCell(r, c, true);
+        wasActiveInput = null; // extending a range is not a caret placement, whatever came before it
+        return;
+      }
+      // A click on the cell that already holds the caret places a caret in its text; the click
+      // that brought the caret here only selects, as it does in Excel.
+      wasActiveInput = activeCell?.r === r && activeCell.c === c ? input : null;
+    });
+    on("click", (_e, { input, r, c }) => {
+      if (wasActiveInput === input && !justDragged) beginEditing(r, c);
+    });
+    on("dblclick", (_e, { r, c }) => beginEditing(r, c));
+    on("focus", (_e, { input, r, c }) => {
+      if (justDragged) {
+        input.blur(); // a range was just drag-selected; do not enter edit on the trailing tap
+        return;
+      }
+      selectCell(r, c, false); // tapping a cell selects it; toolbar styles target the selection
+      activeCell = { r, c };
+      syncNameBox();
+      // Show the editable underlying value (formula or raw), not the formatted display.
+      if (skipFocusValue) skipFocusValue = false;
+      else input.value = rawOf(r, c);
+      fxbar.setValue(input.value);
+    });
+    on("input", (_e, { input, r, c }) => {
+      fxbar.setValue(input.value);
+      beginEditing(r, c); // the text is changing: the input, not the overlay, is what the cell shows
+    });
+    on("blur", (e, { input, r, c }) => {
+      const sheet = wb.sheets[active]!;
+      refocusAfter(e);
+      if (barGrab) return; // focus is moving into the formula bar: the edit continues there
+      endEditing();
+      if (cancelInput === input) {
+        // Escape: discard whatever is in the input, restore the display.
+        cancelInput = null;
+        input.value = displayValue(sheet, r, c);
+        return;
+      }
+      const raw = input.value;
+      const before = rawOf(r, c);
+      if (raw === before || raw === singleLine(before)) {
+        input.value = displayValue(sheet, r, c);
+        return;
+      }
+      commitValue(r, c, fromTyped(raw));
+      input.value = displayValue(sheet, r, c);
+      input.parentElement?.classList.toggle("num", getCell(sheet, r, c)?.kind === "n");
+    });
+    // Typing into a cell that is only selected replaces its content, as in Excel; the click
+    // that selected it may have left a caret anywhere in the text.
+    const replaceIfSelected = ({ input, r, c }: At): void => {
+      if (isEditing(r, c)) return;
+      input.select();
+      beginEditing(r, c);
+    };
+    on("compositionstart", (_e, at) => replaceIfSelected(at));
+    // Phone keyboards often send text without a usable keydown (key "Unidentified").
+    on("beforeinput", (e, at) => {
+      if (e.inputType.startsWith("insert") && e.inputType !== "insertCompositionText") replaceIfSelected(at);
+    });
+    on("keydown", (e, at) => {
+      const { input, r, c } = at;
+      if ((e.key.length === 1 || e.key === "Dead") && !e.metaKey && (!e.ctrlKey || e.altKey)) replaceIfSelected(at);
+      const moveTo = (rr: number, cc: number) => {
+        if (rr < 1 || cc < 1 || rr > totalRows || cc > totalCols) return;
+        e.preventDefault();
+        input.blur();
+        focusCell(rr, cc);
+      };
+      if (e.key === "F2") {
+        // Excel's key for "edit this cell": the caret goes to the end of what is there.
+        e.preventDefault();
+        beginEditing(r, c);
+        const end = input.value.length;
+        try { input.setSelectionRange(end, end); } catch { /* selection is best-effort */ }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        input.blur();
+        if (r + 1 <= totalRows) focusCell(r + 1, c);
+      } else if (e.key === "Escape") {
+        cancelInput = input;
+        input.blur();
+      } else if (e.key === "ArrowDown") moveTo(r + 1, c);
+      else if (e.key === "ArrowUp") moveTo(r - 1, c);
+      // Left/right leave the cell only from the caret's edge, so in-cell editing stays natural.
+      else if (e.key === "ArrowLeft" && input.selectionStart === 0 && input.selectionEnd === 0) moveTo(r, c - 1);
+      else if (e.key === "ArrowRight" && input.selectionStart === input.value.length && input.selectionEnd === input.value.length) moveTo(r, c + 1);
+      else if (e.key === "Home" && (e.ctrlKey || e.metaKey)) moveTo(1, 1);
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        // Mid-edit, native text undo applies; otherwise grid-level undo/redo.
+        if (input.value === rawOf(r, c)) {
+          e.preventDefault();
+          if (e.shiftKey) doRedo();
+          else doUndo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        doRedo();
+      }
+    });
+  };
+  for (const p of [mainPane, splitPane, rightPane, rightSplitPane]) cellEvents(p);
 
   // A ruby display element for base text annotated by phonetic runs (base[sb..eb) -> reading).
   const buildRuby = (base: string, runs: Phonetic[]): HTMLElement => {
@@ -5545,8 +5564,8 @@ export function createSheetEditor(
       kept.bottom.style.height = `${Math.max(0, yOfRow(totalRows + 1) - yOfRow(r2 + 1))}px`;
       cur.winR1 = r1;
       cur.winR2 = r2;
-      if (scroller.scrollTop !== keepTop) scroller.scrollTop = keepTop;
-      if (scroller.scrollLeft !== keepLeft) scroller.scrollLeft = keepLeft;
+      // The table was never emptied, so the scroll position needs no restoring; reading it here
+      // would force a layout of the whole table on every patch.
       paintSel();
       return;
     }
