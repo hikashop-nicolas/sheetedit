@@ -397,6 +397,9 @@ export const ROW_H = 24; // uniform virtual row height (px) unless the sheet ove
 export const COL_W = 96; // uniform virtual column width (px) unless the sheet overrides a column
 export const OVERSCAN = 15; // rows rendered beyond the viewport on each side
 export const OVERSCAN_COLS = 4; // columns rendered beyond the viewport on each side
+// A scroll redraws the window only once the viewport comes this close to its drawn edge.
+const REDRAW_ROWS = 5;
+const REDRAW_COLS = 1;
 export const COLS_CAP = 256;
 export const ROW_CHUNK = 20; // rows added when the scroll reaches the bottom
 export const COL_CHUNK = 6; // columns added when the scroll reaches the right edge
@@ -3573,6 +3576,8 @@ export function createSheetEditor(
     rowHeader: boolean;
     /** Which quadrant this is: row band 0/1 (above/below a row split), column band 0/1. */
     band: { r: 0 | 1; c: 0 | 1 };
+    /** The drawn window's scrolling rows and spacers, so a scroll can patch it rather than redraw. */
+    rows?: { els: Map<number, HTMLTableRowElement>; top: HTMLTableRowElement; bottom: HTMLTableRowElement; fr: number; fz: { fr: number; fc: number; headerH: number } };
   }
   const newPane = (scrollEl: HTMLElement, r: 0 | 1, c: 0 | 1): Pane =>
     ({ scrollEl, tableEl: null, winR1: 1, winR2: 0, winC1: 1, winC2: 0, inputs: new Map(), tds: new Map(), header: r === 0, rowHeader: c === 0, band: { r, c } });
@@ -5468,10 +5473,16 @@ export function createSheetEditor(
     const keepLeft = scroller.scrollLeft;
     const y = yAt ?? keepTop;
     const x = Math.max(0, (xAt ?? keepLeft) - rnW()); // grid area starts after the row-number column
-    let r1 = Math.max(1, lineAt(y, totalRows, yOfRow) - OVERSCAN);
-    let r2 = Math.min(totalRows, lineAt(y + (scroller.clientHeight || viewportH()), totalRows, yOfRow) + OVERSCAN);
-    let c1 = Math.max(1, lineAt(x, totalCols, xOfCol) - OVERSCAN_COLS);
-    let c2 = Math.min(totalCols, lineAt(x + (scroller.clientWidth || viewportW()), totalCols, xOfCol) + OVERSCAN_COLS);
+    const v1 = lineAt(y, totalRows, yOfRow);
+    const v2 = lineAt(y + (scroller.clientHeight || viewportH()), totalRows, yOfRow);
+    const h1 = lineAt(x, totalCols, xOfCol);
+    const h2 = lineAt(x + (scroller.clientWidth || viewportW()), totalCols, xOfCol);
+    // Still well inside what is drawn: a redraw of every cell for each row scrolled is what made flings stutter.
+    if (!force && Math.max(1, v1 - REDRAW_ROWS) >= cur.winR1 && Math.min(totalRows, v2 + REDRAW_ROWS) <= cur.winR2 && Math.max(1, h1 - REDRAW_COLS) >= cur.winC1 && Math.min(totalCols, h2 + REDRAW_COLS) <= cur.winC2) return;
+    let r1 = Math.max(1, v1 - OVERSCAN);
+    let r2 = Math.min(totalRows, v2 + OVERSCAN);
+    let c1 = Math.max(1, h1 - OVERSCAN_COLS);
+    let c2 = Math.min(totalCols, h2 + OVERSCAN_COLS);
     // A merge reaching into the window must render whole (its top-left carries the
     // value and the spans), so extend the window over intersecting merges.
     for (const m of sheet.merges ?? []) {
@@ -5507,6 +5518,39 @@ export function createSheetEditor(
       }
     }
 
+    // With a SPLIT the boundary is between real viewports, so nothing is sticky inside any of them;
+    // a freeze keeps the sticky rows / columns as before.
+    const fr = sheet.paneSplit ? 0 : sheet.freeze?.rows ?? 0;
+    const fc = sheet.paneSplit ? 0 : sheet.freeze?.cols ?? 0;
+    const ec1 = Math.max(c1, fc + 1); // horizontal window starts after the frozen columns
+    const er1 = Math.max(r1, fr + 1); // vertical window starts after the frozen rows
+
+    // A vertical scroll within reach of the drawn rows: keep the rows that stay, build the new ones.
+    const kept = cur.rows;
+    if (!force && kept && kept.top.parentNode === tableEl && kept.fr === fr && c1 === cur.winC1 && c2 === cur.winC2 && !sheet.merges?.length && r1 <= cur.winR2 && r2 >= cur.winR1) {
+      for (const [r, tr] of kept.els) {
+        if (r >= er1 && r <= r2) continue;
+        for (const td of tr.querySelectorAll<HTMLElement>("td[data-rc]")) {
+          cur.tds.delete(td.dataset.rc!);
+          cur.inputs.delete(td.dataset.rc!);
+        }
+        tr.remove();
+        kept.els.delete(r);
+      }
+      const oldR1 = Math.max(cur.winR1, fr + 1);
+      const first = kept.top.nextSibling;
+      for (let r = er1; r <= r2 && r < oldR1; r++) if (rowShown(sheet, r)) { const tr = buildRow(sheet, r, ec1, c2, kept.fz); tableEl.insertBefore(tr, first); kept.els.set(r, tr); }
+      for (let r = Math.max(er1, cur.winR2 + 1); r <= r2; r++) if (rowShown(sheet, r)) { const tr = buildRow(sheet, r, ec1, c2, kept.fz); tableEl.insertBefore(tr, kept.bottom); kept.els.set(r, tr); }
+      kept.top.style.height = `${Math.max(0, yOfRow(er1) - yOfRow(fr + 1))}px`;
+      kept.bottom.style.height = `${Math.max(0, yOfRow(totalRows + 1) - yOfRow(r2 + 1))}px`;
+      cur.winR1 = r1;
+      cur.winR2 = r2;
+      if (scroller.scrollTop !== keepTop) scroller.scrollTop = keepTop;
+      if (scroller.scrollLeft !== keepLeft) scroller.scrollLeft = keepLeft;
+      paintSel();
+      return;
+    }
+
     cur.inputs = new Map();
     cur.tds = new Map();
     tableEl.textContent = "";
@@ -5514,12 +5558,6 @@ export function createSheetEditor(
     // Column skeleton: row numbers, the frozen columns, a left spacer for the window's
     // horizontal offset, the window's columns, a right spacer. Frozen rows/columns render
     // regardless of the scroll position; the window covers only the rest.
-    // With a SPLIT the boundary is between real viewports, so nothing is sticky inside any of them;
-    // a freeze keeps the sticky rows / columns as before.
-    const fr = sheet.paneSplit ? 0 : sheet.freeze?.rows ?? 0;
-    const fc = sheet.paneSplit ? 0 : sheet.freeze?.cols ?? 0;
-    const ec1 = Math.max(c1, fc + 1); // horizontal window starts after the frozen columns
-    const er1 = Math.max(r1, fr + 1); // vertical window starts after the frozen rows
     const gridW = xOfCol(totalCols + 1);
     const leftW = Math.max(0, xOfCol(ec1) - xOfCol(fc + 1)); // gap between frozen cols and window
     const rightW = Math.max(0, gridW - xOfCol(c2 + 1));
@@ -5594,11 +5632,13 @@ export function createSheetEditor(
     topSpacer.appendChild(document.createElement("td")).colSpan = cellCols;
     topSpacer.style.height = `${Math.max(0, yOfRow(er1) - yOfRow(fr + 1))}px`;
     tableEl.appendChild(topSpacer);
-    for (let r = er1; r <= r2; r++) if (rowShown(sheet, r)) tableEl.appendChild(buildRow(sheet, r, ec1, c2, fz));
+    const els = new Map<number, HTMLTableRowElement>();
+    for (let r = er1; r <= r2; r++) if (rowShown(sheet, r)) els.set(r, tableEl.appendChild(buildRow(sheet, r, ec1, c2, fz)));
     const bottomSpacer = document.createElement("tr");
     bottomSpacer.appendChild(document.createElement("td")).colSpan = cellCols;
     bottomSpacer.style.height = `${Math.max(0, yOfRow(totalRows + 1) - yOfRow(r2 + 1))}px`;
     tableEl.appendChild(bottomSpacer);
+    cur.rows = { els, top: topSpacer, bottom: bottomSpacer, fr, fz };
 
     cur.winR1 = r1;
     cur.winR2 = r2;

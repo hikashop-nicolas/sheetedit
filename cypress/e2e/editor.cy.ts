@@ -250,4 +250,34 @@ describe("sheetedit", () => {
     cy.get('input[aria-label="B2"]').should("have.value", "100");
     cy.get('input[aria-label="C2"]').should("have.value", "200");
   });
+  // A scroll patches the drawn rows instead of redrawing every cell: rows still in view stay the
+  // same elements, rows coming in show their own values, and a cell reached that way still edits.
+  it("keeps the rows in view while scrolling a long sheet", () => {
+    const rows = Array.from({ length: 300 }, (_, i) => `<tr><td>Row ${i + 1}</td><td>${(i + 1) * 2}</td></tr>`).join("");
+    cy.visit("/");
+    cy.get("#file").selectFile({ contents: Cypress.Buffer.from(`<html><body><table>${rows}</table></body></html>`), fileName: "rows.xls" }, { force: true });
+    cy.get('input[aria-label="A1"]', { timeout: TIMEOUT }).should("have.value", "Row 1");
+    const scrollTo = (y: number) => cy.get(".sheetedit-grid").first().then(($g) => { $g[0]!.scrollTop = y; $g[0]!.dispatchEvent(new Event("scroll")); }).wait(150);
+    const rowH = () => cy.get('input[aria-label="A2"]').then(($i) => $i[0]!.closest("tr")!.getBoundingClientRect().height);
+    rowH().then((h) => {
+      let kept: HTMLElement;
+      scrollTo(h * 10);
+      cy.get('input[aria-label="A30"]').then(($i) => { kept = $i[0]!.closest("tr")!; });
+      scrollTo(h * 25); // past the redraw margin: the window moves
+      cy.get('input[aria-label="A30"]').should(($i) => expect($i[0]!.closest("tr"), "the same row element").to.equal(kept));
+      cy.get('input[aria-label="A60"]').should("have.value", "Row 60");
+      cy.get('input[aria-label="B61"]').should("have.value", "122");
+      cy.get('input[aria-label="A5"]').should("not.exist"); // scrolled out and removed
+      cy.document().then((doc) => {
+        const nums = [...doc.querySelectorAll(".sheetedit-grid th.rownum")].map((th) => Number((th as HTMLElement).dataset.r));
+        expect(nums, "rows once each, in order").to.deep.equal([...nums].sort((a, b) => a - b).filter((n, i, a) => a.indexOf(n) === i));
+      });
+      cy.get('input[aria-label="B50"]').focus().clear().type("7{enter}");
+      scrollTo(0);
+      cy.get('input[aria-label="A1"]').should("have.value", "Row 1");
+      scrollTo(h * 30);
+      cy.get('input[aria-label="B50"]').should("have.value", "7");
+      cy.window().its("seChangeCount").should("be.greaterThan", 0);
+    });
+  });
 });
