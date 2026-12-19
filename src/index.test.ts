@@ -1139,6 +1139,63 @@ describe("editor API", () => {
   });
 });
 
+describe("destroy", () => {
+  it("removes every listener it added to the window, the document and its fonts", () => {
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    // A listener left on a global keeps the whole grid alive after the editor is gone.
+    const fonts = new EventTarget();
+    const hadFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    const live = new Map<EventTarget, Map<unknown, string>>();
+    const spies: (() => void)[] = [];
+    for (const target of [window, document, fonts] as EventTarget[]) {
+      const own = Object.prototype.hasOwnProperty.call(target, "addEventListener");
+      const [ownAdd, ownRemove] = [target.addEventListener, target.removeEventListener];
+      const add = target.addEventListener.bind(target);
+      const remove = target.removeEventListener.bind(target);
+      const set = new Map<unknown, string>();
+      live.set(target, set);
+      target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, o?: AddEventListenerOptions | boolean) => {
+        if (fn && !(typeof o === "object" && o.once)) {
+          set.set(fn, type);
+          if (typeof o === "object") o.signal?.addEventListener("abort", () => set.delete(fn));
+        }
+        add(type, fn, o);
+      };
+      target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, o?: EventListenerOptions | boolean) => {
+        set.delete(fn);
+        remove(type, fn, o);
+      };
+      spies.push(() => {
+        if (own) Object.assign(target, { addEventListener: ownAdd, removeEventListener: ownRemove });
+        else {
+          delete (target as { addEventListener?: unknown }).addEventListener;
+          delete (target as { removeEventListener?: unknown }).removeEventListener;
+        }
+      });
+    }
+    try {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const ed = createSheetEditor(container, makeXlsx());
+      expect(live.get(fonts)!.size).toBeGreaterThan(0);
+      ed.destroy();
+      container.remove();
+      expect([...live.get(fonts)!.values()]).toEqual([]);
+      expect([...live.get(document)!.values()]).toEqual([]);
+      expect([...live.get(window)!.values()]).toEqual([]);
+    } finally {
+      for (const undo of spies) undo();
+      if (hadFonts) Object.defineProperty(document, "fonts", hadFonts);
+      else delete (document as { fonts?: unknown }).fonts;
+    }
+  });
+});
+
 describe("bottom bar", () => {
   const mount = (opts = {}) => {
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {

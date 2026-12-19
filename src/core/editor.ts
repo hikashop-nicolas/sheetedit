@@ -1912,6 +1912,8 @@ export function createSheetEditor(
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
+  // Parts built only for some workbooks register their own cleanup here for destroy().
+  const partTeardowns: (() => void)[] = [];
   // The cell editor's text selection, kept while a font dialog has the focus.
   let savedSel: { el: HTMLInputElement | HTMLTextAreaElement; start: number; end: number } | null = null;
   const toolbarHandle = buildToolbar({
@@ -2009,6 +2011,7 @@ export function createSheetEditor(
         return { sheetName: wb.sheets[sheetIdx]?.name ?? name, rows: result.rows.length };
       },
     });
+    partTeardowns.push(editor.teardown);
     const EDIT_ICON = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5l2.5 2.5M8.5 5L11 2.5 13.5 5 5 13.5H2.5V11z"/></svg>`;
     const eBtn = tbIcon(EDIT_ICON, t("queryEdit"), () => {
       void import("mlang/qdeff").then(({ readWorkbookQueries }) => {
@@ -3723,8 +3726,10 @@ export function createSheetEditor(
   // a grid repeats its labels across rows, sheets and every re-render. Cleared when web fonts finish
   // loading, since a width taken in a fallback font would then be stale.
   const lineWidths = new Map<string, number>();
+  // Removed in destroy(): the listener's scope holds the whole grid.
+  const onFontsLoaded = (): void => lineWidths.clear();
   if (typeof document !== "undefined" && document.fonts?.addEventListener) {
-    document.fonts.addEventListener("loadingdone", () => lineWidths.clear());
+    document.fonts.addEventListener("loadingdone", onFontsLoaded);
   }
   let measureLineEl: HTMLElement | null = null;
   const measureLine = (text: string, f: { bold?: boolean; italic?: boolean; size?: number; font?: string }): number => {
@@ -7133,6 +7138,8 @@ export function createSheetEditor(
       window.removeEventListener("pointercancel", endDrag);
       window.removeEventListener("pointerup", dropPointer);
       window.removeEventListener("pointercancel", dropPointer);
+      if (typeof document !== "undefined") document.fonts?.removeEventListener?.("loadingdone", onFontsLoaded);
+      for (const teardown of partTeardowns.splice(0)) teardown();
       chartLayer.teardown();
       imageLayer.teardown();
       shapeLayer.teardown();

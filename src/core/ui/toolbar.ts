@@ -121,6 +121,8 @@ export function buildToolbar(ctx: {
     // Find is in the bottom bar.
   );
   if (ctx.convert) toolbar.append(sep(), tbBtn(t("convertXlsx"), t("convertXlsxTitle"), ctx.convert));
+  // Ends the menus' document listeners in teardown(): they hold the toolbar, and through it the grid.
+  const outside = new AbortController();
   if (!ctx.styled) return { relayout: () => undefined, teardown: () => undefined, setTrailing: () => undefined, syncActive: () => undefined, colours: () => ({ text: "#000000", fill: "#ffff00" }), fontMenu: null };
 
   const bold = tbBtn("B", t("bold"), () => ctx.applyStyle({ bold: !ctx.curStyle()?.bold }));
@@ -185,7 +187,7 @@ export function buildToolbar(ctx: {
       if (menuEl.hidden || menuEl.contains(e.target as Node) || btn.contains(e.target as Node)) return;
       menuEl.hidden = true;
       ctx.onMenuToggle?.(menus.some((m) => !m.hidden));
-    });
+    }, { signal: outside.signal });
   };
   const closeMenus = (): void => {
     for (const m of menus) m.hidden = true;
@@ -405,6 +407,7 @@ export function buildToolbar(ctx: {
     colours: () => ({ text: textColour, fill: fillColour }),
     fontMenu,
     teardown() {
+      outside.abort();
       observer.disconnect();
       window.visualViewport?.removeEventListener("resize", refit);
       fontMenu.teardown();

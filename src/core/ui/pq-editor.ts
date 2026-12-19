@@ -67,7 +67,7 @@ function cellText(v: MValue): { text: string; cls: string } {
   }
 }
 
-export function setupQueryEditor(deps: QueryEditorDeps): { open(sectionM: string): void } {
+export function setupQueryEditor(deps: QueryEditorDeps): { open(sectionM: string): void; teardown(): void } {
   const { wrap, wb, attachedFiles } = deps;
 
   const overlay = document.createElement("div");
@@ -745,11 +745,13 @@ export function setupQueryEditor(deps: QueryEditorDeps): { open(sectionM: string
     close();
     deps.onSaved?.();
   });
-  document.addEventListener("keydown", (e) => {
+  const onKey = (e: KeyboardEvent): void => {
     if (!overlay.hidden && e.key === "Escape" && document.activeElement === document.body) close();
-  });
+  };
+  document.addEventListener("keydown", onKey);
 
   return {
+    teardown: () => document.removeEventListener("keydown", onKey),
     open(sectionM: string): void {
       draft = sectionM;
       curQuery = null;
