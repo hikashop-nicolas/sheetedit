@@ -6280,8 +6280,22 @@ export function createSheetEditor(
   /** Scrolling to the end of the sheet extends it. The grid used to stop dead at the last row the
       file mentions, and getting past it meant finding a "+ rows" button: a spreadsheet is supposed
       to keep going. One chunk per arrival at the edge, never past the format's own limits. */
-  const growAtEdge = (el: HTMLElement): boolean => {
-    let grew = false;
+  /** Rows added at the bottom only lengthen the bottom spacers: a whole redraw per wheel burst
+      into the empty rows cost about 40 ms on a desktop. False when a pane has no kept window. */
+  const growRowsInPlace = (): boolean => {
+    const sheet = wb.sheets[active];
+    if (!sheet || panes.some((p) => p.tableEl && !(p.rows && p.rows.bottom.parentNode === p.tableEl))) return false;
+    totalRows = renderedRows = Math.min(caps.maxRows, Math.max(ROWS_MIN, sheet.maxRow + 6, drawingExtent(sheet).rows) + extraRows);
+    for (const p of panes) {
+      if (!p.rows) continue;
+      p.rows.bottom.style.height = `${Math.max(0, yOfRow(totalRows + 1) - yOfRow(p.winR2 + 1))}px`;
+      if (p.rows.strip) p.rows.strip.bottom.style.height = p.rows.bottom.style.height;
+    }
+    if (stripRows) setStripRange(gridScroll);
+    return true;
+  };
+  const growAtEdge = (el: HTMLElement): "rows" | "cols" | null => {
+    let grew: "rows" | "cols" | null = null;
     // Each axis is judged on its own, and only where there is something to scroll: a pane whose
     // rows already fit is at its bottom edge at all times, and would otherwise grow a chunk every
     // time the user scrolled it sideways.
@@ -6289,11 +6303,11 @@ export function createSheetEditor(
     const canRight = el.scrollWidth > el.clientWidth + 1;
     if (canDown && el.scrollHeight - el.scrollTop - el.clientHeight < EDGE_GROW && totalRows < caps.maxRows) {
       extraRows += ROW_CHUNK;
-      grew = true;
+      grew = "rows";
     }
     if (canRight && el.scrollWidth - el.scrollLeft - el.clientWidth < EDGE_GROW && totalCols < caps.maxCols) {
       extraCols += COL_CHUNK;
-      grew = true;
+      grew = "cols"; // new columns change the column skeleton: a whole redraw
     }
     return grew;
   };
@@ -6350,7 +6364,8 @@ export function createSheetEditor(
       scrollScheduled = false;
       // A grown sheet is a new set of spacers: re-render it whole rather than patch the window.
       // Mid-pinch the sheet does not grow (a whole re-render a frame); the release does it once.
-      if (!pinch && growAtEdge(pane.scrollEl)) renderGrid();
+      const grew = pinch ? null : growAtEdge(pane.scrollEl);
+      if (grew === "cols" || (grew === "rows" && !growRowsInPlace())) renderGrid();
       else for (const p of panes) renderPane(p); // a shared axis moved the neighbours too
     }, 16);
   };

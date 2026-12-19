@@ -97,6 +97,29 @@ describe("the end of the grid", () => {
     });
   });
 
+  // Rows added at the bottom lengthen the spacers; a whole redraw per wheel burst cost 40 ms.
+  it("grows downward without redrawing the grid, row numbers in step", () => {
+    cy.viewport(1900, 420);
+    open("cypress/fixtures/sample.xlsx");
+    cy.get(".sheetedit-grid .sheetedit-table:not(.sheetedit-striptable)", { timeout: TIMEOUT }).first().then(($t) => {
+      const table = $t[0];
+      let height = 0;
+      for (let i = 0; i < 4; i++) {
+        grid().then(($g) => { height = $g[0].scrollHeight; });
+        grid().scrollTo("bottom");
+        grid().should(($g) => expect($g[0].scrollHeight, `longer after scroll ${i + 1}`).to.be.greaterThan(height));
+      }
+      cy.wrap(null).should(() => expect(table.isConnected, "the same table, patched").to.equal(true));
+      grid().then(($g) => {
+        const lastRow = [...$g[0].querySelectorAll<HTMLElement>(".sheetedit-table:not(.sheetedit-striptable) td[data-rc]")].at(-1)!;
+        const r = lastRow.getAttribute("data-rc")!.split(":")[0];
+        const num = $g[0].querySelector<HTMLElement>(`.sheetedit-striptable th.rownum[data-r="${r}"]`);
+        expect(num, `row number ${r} drawn`).to.not.equal(null);
+        expect(Math.abs(num!.getBoundingClientRect().top - lastRow.getBoundingClientRect().top), "beside its row").to.be.lessThan(2);
+      });
+    });
+  });
+
   // A short sheet on a tall screen had no bottom edge to reach: nothing scrolled, so it never grew.
   it("fills a screen taller than the sheet, so it can still scroll and grow", () => {
     cy.viewport(1900, 1600);
