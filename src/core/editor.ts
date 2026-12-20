@@ -581,10 +581,12 @@ export function createSheetEditor(
     endEditing();
     editCell = { r, c };
     tdAt(key(r, c))?.classList.add("editing");
+    wrap.classList.add("sheetedit-cell-editing"); // the touch grips step aside from the text
   };
   const endEditing = (): void => {
     if (!editCell) return;
     tdAt(key(editCell.r, editCell.c))?.classList.remove("editing");
+    wrap.classList.remove("sheetedit-cell-editing");
     editCell = null;
   };
   let barGrab = false; // pointerdown on the bar: skip the cell's blur-commit

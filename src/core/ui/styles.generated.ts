@@ -324,6 +324,7 @@ background:var(--sheetedit-accent, #6e7bff); border:1px solid var(--sheetedit-ha
 border-radius:50%; background:var(--sheetedit-handle-border); border:2px solid var(--sheetedit-accent, #6e7bff); }
 .sheetedit-grip-tl { left:-22px; top:-22px; }
 .sheetedit-grip-br { right:-22px; bottom:-22px; }
+.sheetedit-cell-editing .sheetedit-grip { display:none; }
 .sheetedit-grip.fill::after { left:13px; top:13px; width:18px; height:18px; border-radius:4px; background:var(--sheetedit-accent, #6e7bff); border-color:var(--sheetedit-handle-border); }
 .sheetedit-touchbar { position:fixed; z-index:46; display:flex; gap:2px; padding:4px; background:var(--sheetedit-chrome, #2b2f36);
 border:1px solid var(--sheetedit-border, #1c1f24); border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.35); max-width:calc(100vw - 8px); overflow-x:auto; }

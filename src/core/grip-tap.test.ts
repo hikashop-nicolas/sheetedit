@@ -48,4 +48,25 @@ describe("a tap on a grip's edge", () => {
     expect(document.activeElement).toBe(td("3:1").querySelector("input"));
     expect(host.querySelector(".sheetedit-touchbar"), "no touch bar for a tap").toBeNull();
   });
+
+  it("steps aside while the cell is typed into", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    createSheetEditor(host, blankWorkbookBytes("xlsx"));
+    await frame();
+    const td = host.querySelector('td[data-rc="2:1"]') as HTMLElement;
+    const doc = document as unknown as { elementsFromPoint?: (x: number, y: number) => Element[] };
+    doc.elementsFromPoint = () => [td.querySelector("input")!, td];
+    pointer("pointerdown", td, 10, 10);
+    pointer("pointerup", window, 10, 10);
+    delete doc.elementsFromPoint;
+    const wrap = host.querySelector(".sheetedit-wrap")!;
+    expect(wrap.classList.contains("sheetedit-cell-editing")).toBe(false);
+    td.querySelector("input")!.focus();
+    td.querySelector("input")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(wrap.classList.contains("sheetedit-cell-editing"), "typing: grips hidden").toBe(true);
+    td.querySelector("input")!.blur(); // the finger moves on
+    await frame();
+    expect(wrap.classList.contains("sheetedit-cell-editing"), "done: grips back").toBe(false);
+  });
 });
