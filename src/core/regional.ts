@@ -133,6 +133,7 @@ const REGIONS: Record<string, Regional> = {
   bg: { ...commaBase, code: "bg", group: " ", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
   sr: { ...commaBase, code: "sr", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
   hr: { ...commaBase, code: "hr", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  hu: { ...commaBase, code: "hu", group: " ", dayOrder: "ymd", shortDate: "yyyy. mm. dd.", fn: {}, errors: {} },
   // Hebrew and Arabic keep English numbers and formulas but put the day first.
   he: { ...INVARIANT, code: "he", dayOrder: "dmy", dateSep: "/", shortDate: "dd/mm/yyyy" },
   ar: { ...INVARIANT, code: "ar", dayOrder: "dmy", dateSep: "/", shortDate: "dd/mm/yyyy" },

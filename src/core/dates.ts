@@ -92,7 +92,7 @@ export function serialToDuration(serial: number): string {
   return `${neg ? "-" : ""}PT${Math.floor(secs / 3600)}H${Math.floor((secs % 3600) / 60)}M${secs % 60}S`;
 }
 
-export type DayOrder = "dmy" | "mdy";
+export type DayOrder = "dmy" | "mdy" | "ymd";
 
 export interface ParsedDateInput {
   serial: number;
@@ -120,11 +120,14 @@ export function parseDateInput(raw: string, order: DayOrder): ParsedDateInput | 
   let y: number, mo: number, d: number, fmt: string;
   let tm: (string | undefined)[];
   let m = new RegExp("^(\\d{4})([-/])(\\d{1,2})\\2(\\d{1,2})" + time).exec(s);
+  // Where the year comes first with dots (Hungarian): 2026.12.30 or 2026. 12. 30.
+  const dotted = !m && order === "ymd";
+  if (dotted) m = new RegExp("^(\\d{4})(\\. ?)(\\d{1,2})\\. ?(\\d{1,2})\\.?" + time).exec(s);
   if (m) {
     y = Number(m[1]);
     mo = Number(m[3]);
     d = Number(m[4]);
-    fmt = "yyyy-mm-dd";
+    fmt = dotted ? "yyyy\\. mm\\. dd\\." : "yyyy-mm-dd";
     tm = [m[5], m[6], m[7]];
   } else {
     m = new RegExp("^(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4}|\\d{2})" + time).exec(s);

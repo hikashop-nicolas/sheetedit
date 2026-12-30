@@ -4,7 +4,7 @@ import { parseDateInput } from "./dates";
 import { localDateEditText, localDisplay, parseLocalNumber, regional, setRegionalLocale } from "./regional";
 import { formulaFromLocal, formulaToLocal, inputFromLocal } from "./formula-locale";
 import { FUNCTION_NAMES } from "./fn-names";
-import type { Cell } from "./model";
+import { formatNumber, type Cell } from "./model";
 
 afterEach(() => {
   setRegionalLocale(null);
@@ -97,5 +97,15 @@ describe("regional display", () => {
     const text = localDateEditText(46351, false)!;
     expect(text).toContain("-");
     expect(parseDateInput(text, regional().dayOrder)?.serial).toBe(46351);
+  });
+
+  it("shows and reads Hungarian dates, the year first", () => {
+    setRegionalLocale("hu");
+    expect(localDisplay(cell({ value: "46351", numFmt: 14, display: "11/25/26" }))).toBe("2026. 11. 25.");
+    for (const text of ["2026. 11. 25.", "2026.11.25", "2026.11.25.", "2026-11-25"]) expect(parseDateInput(text, regional().dayOrder)?.serial).toBe(46351);
+    expect(parseDateInput("2026. 11. 25. 12:00", regional().dayOrder)?.serial).toBe(46351.5);
+    expect(formatNumber(parseDateInput("2026.11.25", "ymd")!.fmt, "46351")).toBe("2026. 11. 25.");
+    // Elsewhere a dotted year-first text stays a text.
+    expect(parseDateInput("2026.11.25", "dmy")).toBeNull();
   });
 });

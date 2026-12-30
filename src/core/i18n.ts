@@ -14,6 +14,7 @@ import sk from "./locales/sk";
 import bg from "./locales/bg";
 import sr from "./locales/sr";
 import hr from "./locales/hr";
+import hu from "./locales/hu";
 import he from "./locales/he";
 import ar from "./locales/ar";
 import fa from "./locales/fa";
@@ -6909,7 +6910,7 @@ const tr: Dict = {
   vbaLegacyModule: "Excel 5/95 modül sayfaları yalnızca derlenmiş kodu tutar, kaynak metni tutmaz; bu yüzden bu modül burada gösterilemez veya düzenlenemez. .xls olarak kaydetmek onu dışarıda bırakır.",
 };
 
-const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, he, ar, fa, "zh-TW": zhTW };
+const LOCALES: Record<string, Dict> = { en, fr, ja, es, de, pt, ru, zh, it, pl, ko, tr, nl, sv, nb, da, uk, cs, sk, bg, sr, hr, hu, he, ar, fa, "zh-TW": zhTW };
 
 let active: Dict | null = null;
 let activeCode = "en";
