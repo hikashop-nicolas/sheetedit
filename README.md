@@ -41,8 +41,8 @@ assistant ([`localml`](https://github.com/hikashop-nicolas/localml)) are lazy-lo
 only when their features are used, so they stay out of the base bundle.
 
 The UI is **multilingual**: English, French, Japanese, Spanish, German, Portuguese, Russian,
-Simplified Chinese, Italian, Polish, Korean, Turkish, Dutch, Swedish, Norwegian Bokmål, Danish, Ukrainian, Czech, Slovak, Bulgarian, Serbian, Croatian, Hungarian, Hebrew, Arabic, Persian and Traditional Chinese, auto-detected from the browser with an
-English fallback. `setLocale()` forces one, and a host can override individual strings.
+Simplified Chinese, Italian, Polish, Korean, Turkish, Dutch, Swedish, Norwegian Bokmål, Danish, Ukrainian, Czech, Slovak, Bulgarian, Serbian, Croatian, Hungarian, Romanian, Greek, Finnish, Vietnamese, Indonesian, Hebrew, Arabic, Persian and Traditional Chinese, with an
+English fallback; each language loads on demand, so `await initLocale()` (the browser's language) or `await setLocale(code)` before creating an editor; until then the texts are English. A host can override individual strings.
 
 ## Regional conventions
 
@@ -57,7 +57,7 @@ form (`SUM(A1:A3,0.5)`, `.` decimals), exactly as Excel stores it, so files stay
   names typed anywhere still work, unless the language uses that word for another function
   (French `TRIM` is `MIRR`, as in French Excel).
 - Separators: `;` between arguments and a decimal comma for French, German, Spanish, Italian,
-  Polish, Turkish, Portuguese, Russian and the eleven new European languages (Dutch to Hungarian); array constants use `.` between columns and `;`
+  Polish, Turkish, Portuguese, Russian and every language added after them up to Indonesian; array constants use `.` between columns and `;`
   between rows.
 - Rule dialogs: data validation and conditional formatting take and show bounds, values and
   formulas the same way (`3,5`, `25/11/2026`, `=ET(A1>0;A1<10)`, a list typed `oui;non`), store

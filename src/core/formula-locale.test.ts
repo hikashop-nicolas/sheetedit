@@ -231,8 +231,8 @@ describe("numbers in French", () => {
     expect(isInvariantText("1,234", "1.234")).toBe(false);
   });
 
-  it("follows the UI locale unless forced", () => {
-    setLocale("fr");
+  it("follows the UI locale unless forced", async () => {
+    await setLocale("fr");
     expect(regional().decimal).toBe(",");
     setRegionalLocale("en");
     expect(regional().decimal).toBe(".");

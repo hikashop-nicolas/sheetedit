@@ -125,10 +125,10 @@ describe("blank workbooks", () => {
     });
   }
 
-  it("names the sheet for the locale or as asked, and can be edited and saved", () => {
-    setLocale("fr");
+  it("names the sheet for the locale or as asked, and can be edited and saved", async () => {
+    await setLocale("fr");
     expect(createWorkbook("xlsx").sheets[0]!.name).toBe("Feuille1");
-    setLocale("de");
+    await setLocale("de");
     expect(createWorkbook("ods").sheets[0]!.name).toBe("Tabelle1");
     const wb = createWorkbook("ods", { sheetName: "Budget" });
     setCellInput(wb.sheets[0]!, 2, 2, "42");

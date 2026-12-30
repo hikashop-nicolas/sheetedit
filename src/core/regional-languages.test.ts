@@ -80,8 +80,8 @@ describe("regional display", () => {
     expect(localDisplay(date)).toBe("25.11.2026");
   });
 
-  it("keeps English formulas in Korean, with an ISO short date", () => {
-    setLocale("ko");
+  it("keeps English formulas in Korean, with an ISO short date", async () => {
+    await setLocale("ko");
     const r = regional();
     expect([r.decimal, r.argSep, r.bool]).toEqual([".", ",", undefined]);
     expect(formulaToLocal("SUM(A1,0.5)")).toBe("SUM(A1,0.5)");
@@ -97,6 +97,17 @@ describe("regional display", () => {
     const text = localDateEditText(46351, false)!;
     expect(text).toContain("-");
     expect(parseDateInput(text, regional().dayOrder)?.serial).toBe(46351);
+  });
+
+  it("follows Romanian, Greek, Finnish, Vietnamese and Indonesian habits", () => {
+    const want = { ro: ["05.03.2026", "1.234,5"], el: ["5/3/2026", "1.234,5"], fi: ["5.3.2026", "1\u00a0234,5"], vi: ["05/03/2026", "1.234,5"], id: ["05/03/2026", "1.234,5"] };
+    for (const [code, [day, number]] of Object.entries(want)) {
+      setRegionalLocale(code);
+      expect(localDisplay(cell({ value: "46086", numFmt: 14, display: "3/5/26" })), code).toBe(day);
+      expect(parseDateInput(localDateEditText(46086, false)!, regional().dayOrder)?.serial, code).toBe(46086);
+      expect(localDisplay(cell({ value: "1234.5", numFmt: "#,##0.0", display: "1,234.5" })), code).toBe(number);
+      expect(formulaFromLocal("SUM(A1;0,5)"), code).toBe("SUM(A1,0.5)");
+    }
   });
 
   it("shows and reads Hungarian dates, the year first", () => {

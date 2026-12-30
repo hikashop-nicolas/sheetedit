@@ -53,7 +53,7 @@ async function type(host: HTMLElement, rc: string, text: string): Promise<void> 
 
 describe("a workbook edited in French", () => {
   it("shows and takes French numbers, dates and formulas while the file stays invariant", async () => {
-    setLocale("fr");
+    await setLocale("fr");
     const host = document.createElement("div");
     document.body.appendChild(host);
     const editor = createSheetEditor(host, book(), { filename: "s.xlsx" });
@@ -81,7 +81,7 @@ describe("a workbook edited in French", () => {
   });
 
   it("stays English when the host forces English conventions", async () => {
-    setLocale("fr");
+    await setLocale("fr");
     setRegionalLocale("en");
     const host = document.createElement("div");
     document.body.appendChild(host);

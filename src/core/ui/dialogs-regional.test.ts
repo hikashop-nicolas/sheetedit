@@ -58,8 +58,8 @@ function harness(wb: Workbook) {
 const sheetXml = (wb: Workbook): string => strFromU8(unzipSync(writeWorkbook(wb))["xl/worksheets/sheet1.xml"]!);
 
 describe("the data validation dialog in French", () => {
-  it("stores a decimal bound and a custom formula invariant, and shows them back French", () => {
-    setLocale("fr");
+  it("stores a decimal bound and a custom formula invariant, and shows them back French", async () => {
+    await setLocale("fr");
     const wb = readWorkbook(book());
     const h = harness(wb);
     h.dialogs.openDvDialog();
@@ -86,8 +86,8 @@ describe("the data validation dialog in French", () => {
     h.cancel();
   });
 
-  it("stores a date bound as its serial and a list typed with ;", () => {
-    setLocale("fr");
+  it("stores a date bound as its serial and a list typed with ;", async () => {
+    await setLocale("fr");
     const wb = readWorkbook(book());
     const h = harness(wb);
     h.select({ r1: 1, c1: 2, r2: 4, c2: 2 });
@@ -121,8 +121,8 @@ describe("the data validation dialog in French", () => {
 });
 
 describe("the conditional formatting dialog in French", () => {
-  it("stores a highlight value and a formula rule invariant, and shows them back French", () => {
-    setLocale("fr");
+  it("stores a highlight value and a formula rule invariant, and shows them back French", async () => {
+    await setLocale("fr");
     const wb = readWorkbook(book());
     const h = harness(wb);
     h.dialogs.openCfDialog();
@@ -144,8 +144,8 @@ describe("the conditional formatting dialog in French", () => {
     h.cancel();
   });
 
-  it("quotes a text value and reads dates on date cells", () => {
-    setLocale("fr");
+  it("quotes a text value and reads dates on date cells", async () => {
+    await setLocale("fr");
     const wb = readWorkbook(book());
     const h = harness(wb);
     h.dialogs.openCfDialog();
@@ -196,8 +196,8 @@ describe("rule operands", () => {
 });
 
 describe("find and replace in French", () => {
-  it("finds a French function name and replaces it in the stored formula", () => {
-    setLocale("fr");
+  it("finds a French function name and replaces it in the stored formula", async () => {
+    await setLocale("fr");
     const wb = readWorkbook(book());
     const sheet = wb.sheets[0]!;
     getCell(sheet, 1, 1)!.formula = "SUM(B1,1.5)";

@@ -72,8 +72,8 @@ describe("typed dates in xlsx", () => {
     expect(strFromU8(files["xl/_rels/workbook.xml.rels"]!)).toContain("styles.xml");
   });
 
-  it("follow the French day order and accept comma decimals under fr", () => {
-    setLocale("fr");
+  it("follow the French day order and accept comma decimals under fr", async () => {
+    await setLocale("fr");
     const wb = readWorkbook(makeXlsx('<row r="1"><c r="A1"><v>1</v></c></row>'));
     const sheet = wb.sheets[0]!;
     setCellInput(sheet, 1, 2, "8/7/2026");

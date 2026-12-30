@@ -107,8 +107,8 @@ describe("the font menu", () => {
     expect(m.fonts().slice(0, 3)).toEqual(["Calibri", "Klee One", "Lobster"]);
   });
 
-  it("speaks the editor's language", () => {
-    setLocale("fr");
+  it("speaks the editor's language", async () => {
+    await setLocale("fr");
     expect(getFontLocale()).toBe("fr");
     expect(mount().labels()).toContain("Calibri");
     expect(Array.from(document.querySelectorAll(".sheetedit-font-group")).map((h) => h.textContent)).toContain("Dans ce document");

@@ -187,7 +187,7 @@ describe("the Name Manager in English", SLOW, () => {
 
 describe("the Name Manager in French", SLOW, () => {
   it("takes a refers-to typed the French way, stores it invariant and shows it French", async () => {
-    setLocale("fr");
+    await setLocale("fr");
     const { host, ed } = await mount();
     const dlg = openManager(host, "Gestionnaire de noms");
     role(dlg, "new").click();

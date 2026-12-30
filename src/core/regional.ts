@@ -134,6 +134,11 @@ const REGIONS: Record<string, Regional> = {
   sr: { ...commaBase, code: "sr", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
   hr: { ...commaBase, code: "hr", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
   hu: { ...commaBase, code: "hu", group: " ", dayOrder: "ymd", shortDate: "yyyy. mm. dd.", fn: {}, errors: {} },
+  ro: { ...commaBase, code: "ro", group: ".", dateSep: ".", shortDate: "dd.mm.yyyy", fn: {}, errors: {} },
+  el: { ...commaBase, code: "el", group: ".", dateSep: "/", shortDate: "d/m/yyyy", fn: {}, errors: {} },
+  fi: { ...commaBase, code: "fi", group: " ", dateSep: ".", shortDate: "d.m.yyyy", fn: {}, errors: {} },
+  vi: { ...commaBase, code: "vi", group: ".", dateSep: "/", shortDate: "dd/mm/yyyy", fn: {}, errors: {} },
+  id: { ...commaBase, code: "id", group: ".", dateSep: "/", shortDate: "dd/mm/yyyy", fn: {}, errors: {} },
   // Hebrew and Arabic keep English numbers and formulas but put the day first.
   he: { ...INVARIANT, code: "he", dayOrder: "dmy", dateSep: "/", shortDate: "dd/mm/yyyy" },
   ar: { ...INVARIANT, code: "ar", dayOrder: "dmy", dateSep: "/", shortDate: "dd/mm/yyyy" },
