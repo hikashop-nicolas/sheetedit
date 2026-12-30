@@ -2,7 +2,8 @@ import { blankWorkbookBytes, createSheetEditor, createSheetEditorAsync, initLoca
 
 // ?lang=fr opens the demo in another language, with its numbers and formula names.
 const lang = new URLSearchParams(location.search).get("lang");
-await (lang ? setLocale(lang) : initLocale());
+// Files can be picked while the language still loads, so opening waits for it, not the page.
+const language = lang ? setLocale(lang) : initLocale();
 
 const fileInput = document.getElementById("file") as HTMLInputElement;
 const openBtn = document.getElementById("open") as HTMLButtonElement;
@@ -20,6 +21,7 @@ let noticeShown = false;
 newBtn.addEventListener("click", () => loadBytes(blankWorkbookBytes("xlsx"), "new.xlsx"));
 
 async function loadBytes(bytes: Uint8Array, name: string): Promise<void> {
+  await language;
   filename = name;
   noticeShown = false;
   editor?.destroy();
